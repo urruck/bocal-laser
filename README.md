@@ -1,0 +1,249 @@
+# Boc@l Laser
+
+**Un logiciel autonome pour les lasers xTool P2 et F1 Ultra et la laser CO2
+Robotseed du Boc@l (Smoothieboard pilotée par OctoPrint) sous Linux, avec une
+interface proche de xTool Studio.**
+
+Anciennement « Atelier Laser » : ce logiciel faisait partie du dépôt de
+l'extension Inkscape xTool (`~/Documents/claude/xtool-inkscape`). Il en est
+maintenant séparé et a été renommé quand la laser Robotseed a été ajoutée. Il
+garde sa propre copie du code des machines xTool (`xtool_common.py`,
+`xtool_raster.py`) et de `materiaux.json`. Au premier lancement, il reprend les
+réglages de `~/.config/atelier-laser` (machine, clé OctoPrint, matériaux
+enregistrés, recalage de la caméra) dans `~/.config/bocal-laser`.
+
+![Boc@l Laser](captures/bocal-laser.png)
+
+## Installation
+
+**Avec le paquet `.deb`** (Ubuntu 24.04, Zorin OS 18, Linux Mint 22,
+Debian 13 et distributions proches) :
+
+```
+bash construire_deb.sh
+sudo apt install ./dist/bocal-laser_0.3.0_all.deb
+```
+
+`apt` installe aussi les dépendances manquantes. Pour désinstaller :
+`sudo apt remove bocal-laser`. Le paquet ne contient que des fichiers
+Python et web : le même `.deb` sert sur tous les PC (`all`).
+
+**Sans droits administrateur**, pour l'utilisateur courant seulement :
+
+```
+bash installer.sh
+```
+
+Dans les deux cas, Boc@l Laser apparaît dans le menu des applications.
+On peut aussi le lancer avec la commande `bocal-laser`.
+
+Il faut Python 3, numpy, Pillow, GTK 4 et WebKitGTK 6. Ces paquets sont
+déjà présents sur Ubuntu 24.04, Zorin OS 18 et les distributions proches.
+`installer.sh` indique ceux qui manquent. Sans WebKit, l'interface s'ouvre
+dans le navigateur (`bocal_laser.py --navigateur`).
+
+## Ce qu'on retrouve de xTool Studio
+
+| Zone | Contenu |
+|---|---|
+| En haut | menus Fichier, Édition, Affichage, Aide ; annuler et rétablir ; **Connecter l'appareil** et l'état de la machine |
+| À gauche | outils : sélection, rectangle, ellipse, polygone ou étoile, ligne, texte, import |
+| Barre des propriétés | X, Y, largeur, hauteur, proportions, rotation, miroir, police, alignement, ordre, dupliquer, supprimer |
+| Canevas | plateau à l'échelle, règles en mm, grille, **Rafraîchir l'arrière-plan** (caméra P2), zoom |
+| À droite | appareil, mode **Laser plat**, **Matériel**, **Épaisseur** et **Mesure automatique** ; **Paramètres de traitement** de l'objet sélectionné ; **Liste d'objets** |
+| En bas à droite | **Encadrement** et **Démarrer** |
+
+Comme dans xTool Studio, chaque objet a son propre **type de traitement** :
+
+- **Marquage** : marquage en suivant le trait ;
+- **Graver** : remplissage par balayage, pour les formes, les textes et les
+  images (nuances de gris, tramage, noir et blanc) ;
+- **Couper**.
+
+### Réglages par couleur (comme VisiCut)
+
+Un fichier SVG importé est séparé en un objet par couleur de trait, par
+couleur de remplissage, plus un pour les textes et un pour les images. La
+fenêtre « Réglages par couleur » s'ouvre alors. Pour chaque couleur, on choisit :
+
+- le traitement : Couper, Marquage, Graver ou Ne pas traiter ;
+- la puissance, la vitesse et le nombre de passes.
+
+Les choix sont retenus pour chaque machine et appliqués d'office aux fichiers
+suivants. La première fois, le trait rouge est coupé, les autres traits sont
+marqués et les remplissages, textes et images sont gravés. La fenêtre se rouvre
+par Édition → Réglages par couleur…, ou par le lien du même nom dans les
+paramètres de l'objet.
+
+Chaque objet a aussi sa puissance, sa vitesse, ses passes, son assistance
+d'air et, pour la gravure, ses lignes par cm. L'ordre de travail est
+toujours le même : gravures, puis contours, puis découpes.
+
+**Démarrer** ouvre l'**aperçu du traitement** : trajets, durée estimée,
+zone et réglages. On envoie ensuite le travail à la machine, ou on exporte
+le G-code. La machine attend toujours l'appui sur son bouton.
+
+## Robotseed du Boc@l (remplace VisiCut)
+
+Dans « Connecter l'appareil », choisir **Robotseed (Boc@l)** et l'adresse du
+Raspberry Pi d'OctoPrint (`192.168.1.242` par défaut).
+
+- **Autorisation, une fois par ordinateur.** Boc@l Laser demande une clé à
+  OctoPrint. Une fenêtre s'ouvre alors dans OctoPrint : se connecter, puis
+  cliquer sur *Allow*. La clé est gardée dans `~/.config/bocal-laser/octoprint.json`,
+  lisible par l'utilisateur seul. Si OctoPrint n'est pas relié à la
+  Smoothieboard, Boc@l Laser le relie lui-même.
+- **Réglages repris de VisiCut** (`config_laser_bocal.vcsettings`, machine
+  « Haum-Laser-Robotseed-6040 ») :
+  - G-code identique, avec `G92 X0 Y0 Z0` au début : **l'origine est la
+    position de la tête au lancement**, dans le coin bas gauche du plateau
+    (repéré par un viseur orange) ;
+  - plateau de 1000 × 600 mm ;
+  - puissance S de 0 à 1, vitesse maximale 100 mm/s (100 % dans VisiCut) ;
+  - à la fin, l'extraction tourne encore 60 s.
+- **Matériaux.** Les trois réglages Robotseed de VisiCut sont repris :
+  Acrylique 1 mm (découpe et gravure) et MDF 1 mm (marquage). Les autres sont
+  à ajouter au fil des essais (« Enregistrer comme matériau… »). Les 50
+  matériaux allemands de VisiCut étaient réglés pour une Epilog Zing : ils ne
+  sont pas repris.
+- **Démarrer.** « Envoyer à OctoPrint » dépose le fichier dans OctoPrint sans
+  le lancer. La découpe ne démarre qu'après avoir coché une liste de
+  vérification : matériau et focale, origine, capot, extraction et
+  refroidissement, présence. Le **suivi** montre l'avancement et le temps
+  restant, avec Pause, Reprendre et Arrêter. L'arrêt envoie aussi `M5`.
+- **Hauteur focale** (case « Hauteur focale » sous « Matériel »). Elle
+  fonctionne comme les fichiers `test_focale_lentille100mm*.gcode` du Boc@l :
+  - au début du travail, Z part de sa position (`G92 Z0`) puis va à la
+    hauteur donnée (`G0 Z… F100`) ;
+  - à la fin, Z revient à 0 ;
+  - 0 = Z ne bouge pas ;
+  - la valeur peut être enregistrée avec chaque matériau.
+- **Suivi en direct** : la fenêtre de suivi montre la vidéo de la webcam
+  d'OctoPrint (flux MJPEG). Si le flux n'est pas disponible, elle affiche
+  une photo toutes les 1,5 s.
+- **Prise d'origine.** Reprend la séquence `zeroxyz.gcode` du Boc@l : fins de
+  course X, Y et Z, puis tête au coin avant gauche.
+- **Encadrement.** La tête fait le tour du dessin, laser éteint (G0 seulement),
+  puis revient à l'origine. Le mouvement est immédiat.
+- **Caméra (webcam d'OctoPrint).** Elle filme le plateau en biais : il faut la
+  recaler une fois.
+  1. Faire la prise d'origine.
+  2. Graver 4 croix sur un carton.
+  3. Cliquer chaque croix sur la photo.
+
+  La photo est ensuite redressée en vue de dessus sous le dessin. Le
+  recalage est gardé dans `~/.config/bocal-laser/camera-robotseed.json`.
+- **Gravure** (images et remplissages) : ligne par ligne, dans les deux sens.
+  Un élan laser éteint est laissé en bout de ligne (v²/2a, accélération de
+  1000 mm/s²), pour que les bords ne soient pas plus foncés.
+
+## Utilisation
+
+1. **Connecter l'appareil** : *Rechercher sur le réseau*, ou saisir
+   l'adresse IP. *Travailler sans machine* permet de préparer un projet et
+   d'exporter le G-code.
+2. Choisir le **mode** (P2) : **Laser plat** ou **Panneau alvéolé**,
+   puis le **matériau**. Il règle l'épaisseur et les paramètres des objets.
+3. Dessiner, ou **importer** un SVG ou une image. On peut aussi glisser les
+   fichiers sur le canevas. Un SVG en mm qui tient dans le plateau garde sa
+   position : un dessin fait dans Inkscape sur une page de 600 × 305 mm
+   tombe donc au même endroit.
+4. Sélectionner chaque objet et choisir son traitement et ses réglages.
+5. **Rafraîchir l'arrière-plan** (P2) pour placer le dessin sur la photo du
+   plateau.
+6. **Encadrement**, puis **Démarrer**.
+
+### Matériaux de xTool Studio
+
+Si xTool Studio est installé sur le même PC, ses matériaux apparaissent
+dans la liste, dans le groupe **xTool Studio (réglages officiels)**. Ce sont
+les réglages de xTool pour la P2 et pour la F1 Ultra (un matériau par
+source laser : diode bleue ou infrarouge). Boc@l Laser les lit dans le
+cache de xTool Studio (`~/.config/xTool Studio/IndexedDB/`), sans connexion
+et sans rien y modifier.
+
+Ce cache ne contient que les matériaux **déjà ouverts dans xTool Studio**.
+Pour en avoir d'autres, il suffit de les sélectionner une fois dans xTool
+Studio. Ils apparaissent au lancement suivant d'Boc@l Laser.
+
+Les réglages repris sont la puissance, la vitesse, les passes, les lignes
+par cm et le mode image. Sur la F1 Ultra, les images de xTool sont réglées
+autrement (points par seconde) : elles ne sont pas reprises.
+
+### Mes matériaux
+
+Un réglage validé peut être ajouté à la liste avec **Enregistrer comme
+matériau…**. Il est écrit dans `materiaux.json`. Avec le paquet `.deb`,
+ce fichier est copié dans `~/.config/bocal-laser/` au premier
+enregistrement.
+
+### Panneau alvéolé (P2)
+
+Avec le mode **Panneau alvéolé**, le champ **Épaisseur** devient
+**Distance focale**, comme dans xTool Studio. C'est directement la hauteur
+de travail de la tête : Z = distance focale, de 0 à 28 mm. Le panneau doit
+être posé sur les supports de lamelle.
+
+### Mesure de la hauteur (P2)
+
+**Mesure automatique**, sous **Épaisseur** ou **Distance focale**, mesure
+le matériau avec le capteur infrarouge de la tête. Le point mesuré est le
+centre de la sélection, ou le centre du plateau si rien n'est sélectionné.
+La tête s'y déplace laser éteint, puis revient à l'origine.
+
+- **Laser plat** : la valeur mesurée est l'épaisseur (0 à 25 mm), et
+  Z = 25 − épaisseur.
+- **Panneau alvéolé** : la valeur mesurée va de −3 à 25 mm, et la distance
+  focale vaut 25 − valeur, comme dans xTool Studio.
+
+Cette fonction n'a pas encore été essayée sur la machine. Chaque mesure est
+notée dans `~/.config/bocal-laser/mesures.log`, avec la réponse brute de
+la P2. En cas d'échec, cette réponse est aussi affichée : elle sert à
+corriger la fonction.
+
+Les projets sont enregistrés dans des fichiers `.blaser` (JSON). Les anciens
+projets `.alaser` d'Atelier Laser s'ouvrent toujours. Une
+sauvegarde de secours est faite toutes les 20 secondes. Elle est proposée
+au lancement suivant si le projet n'a pas été enregistré.
+
+Les textes à marquer ou à couper doivent d'abord être convertis avec
+**Convertir en chemin**. Cette fonction appelle Inkscape, en version
+classique ou Flatpak.
+
+## Limites
+
+Machines xTool (voir aussi le README de l'extension Inkscape) :
+
+- la gravure, l'encadrement et la caméra ne fonctionnent pas encore sur la F1 Ultra ;
+- la mesure automatique de l'épaisseur n'a pas encore été testée sur la
+  machine ;
+- le **convoyeur d'alimentation** n'est pas encore pris en charge (voir
+  `PROTOCOLE.md` dans le dépôt de l'extension) ;
+- le mode **Panneau alvéolé** n'a pas encore été testé sur la machine.
+
+Robotseed : prise en charge écrite le 10/12/2026 d'après VisiCut et testée
+seulement contre un OctoPrint simulé ; à valider sur la machine (taille du
+plateau, sens de l'axe Y, prise d'origine Z).
+
+S'y ajoutent les limites propres à Boc@l Laser :
+
+- pas d'édition des nœuds ;
+- pas d'opérations booléennes ;
+- les masques et les découpes (`clipPath`) des SVG importés ne sont pas
+  pris en compte.
+
+## Fichiers
+
+| Fichier | Rôle |
+|---|---|
+| `bocal_laser.py` | fenêtre GTK/WebKit et serveur local : G-code, envoi, caméra, recherche des machines, fichiers |
+| `smoothie.py` | Robotseed : G-code Smoothieboard (format VisiCut du Boc@l), API OctoPrint, recalage de la caméra |
+| `xtool_common.py`, `xtool_raster.py` | xTool P2 et F1 Ultra : G-code, envoi réseau, caméra de la P2 |
+| `materiaux.json` | réglages par matériau et par machine |
+| `web/index.html`, `web/style.css` | interface |
+| `xtool_studio.py` | lecture des matériaux dans le cache de xTool Studio (LevelDB, Snappy, sérialisation V8) |
+| `web/app.js` | canevas, outils, réglages, préparation du travail (tracés et images de gravure) |
+| `web/geometrie.js` | lecture des chemins SVG et aplatissement des courbes |
+| `web/icones.js` | icônes |
+| `installer.sh` | installation sans droits administrateur : raccourci dans le menu et commande `bocal-laser` |
+| `construire_deb.sh` | construit le paquet `dist/bocal-laser_VERSION_all.deb` |
