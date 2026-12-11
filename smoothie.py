@@ -177,7 +177,9 @@ _SSL = ssl.create_default_context()
 _SSL.check_hostname = False
 _SSL.verify_mode = ssl.CERT_NONE  # certificat auto-signé d'OctoPi sur le réseau local
 
-DOSSIER_CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")), "bocal-laser")
+DOSSIER_CONFIG = os.path.join(
+    os.environ.get("APPDATA") or os.path.expanduser("~") if os.name == "nt"
+    else os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")), "bocal-laser")
 FICHIER_CLES = os.path.join(DOSSIER_CONFIG, "octoprint.json")
 FICHIER_CAMERA = os.path.join(DOSSIER_CONFIG, "camera-robotseed.json")
 NOM_APPLI = "Boc@l Laser"

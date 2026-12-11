@@ -9,7 +9,8 @@ la P2 (MP2) et de la F1 Ultra (GS002) au format de materiaux.json.
 import os
 import struct
 
-DOSSIER_IDB = os.path.join(os.path.expanduser("~"), ".config", "xTool Studio", "IndexedDB",
+DOSSIER_IDB = os.path.join(os.environ.get("APPDATA", "") if os.name == "nt" else os.path.join(os.path.expanduser("~"), ".config"),
+                           "xTool Studio", "IndexedDB",
                            "atomm_renderer_0.indexeddb.leveldb")
 
 # Code xTool de l'appareil -> machine de Boc@l Laser

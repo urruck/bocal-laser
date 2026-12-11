@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Boc@l Laser (anciennement Atelier Laser) : logiciel autonome pour les lasers xTool P2, F1 Ultra et la
-Robotseed du Boc@l (Smoothieboard via OctoPrint) sous Linux.
+Robotseed du Boc@l (Smoothieboard via OctoPrint), sous Linux et Windows.
 
 L'interface (dossier web/) reprend la disposition de xTool Studio. Elle est
-affichée dans une fenêtre GTK 4 + WebKit, ou à défaut dans le navigateur
-(option --navigateur). Le G-code, l'envoi, la caméra et le cadrage
+affichée dans une fenêtre GTK 4 + WebKit (Linux) ou pywebview + Edge WebView2
+(Windows), ou à défaut dans le navigateur (option --navigateur). Le G-code, l'envoi, la caméra et le cadrage
 réutilisent le code de l'extension Inkscape (xtool_common, xtool_raster).
 
-  atelier_laser.py               ouvre la fenêtre
-  atelier_laser.py --navigateur  ouvre l'interface dans le navigateur
+  bocal_laser.py               ouvre la fenêtre
+  bocal_laser.py --navigateur  ouvre l'interface dans le navigateur
 """
 import base64
 import concurrent.futures
@@ -39,7 +39,10 @@ import xtool_common as xc  # noqa: E402
 import xtool_studio  # noqa: E402
 
 WEB = os.path.join(ICI, "web")
-DOSSIER_CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")), "bocal-laser")
+DOSSIER_CONFIG = os.path.join(
+    os.environ.get("APPDATA") or os.path.expanduser("~") if os.name == "nt"
+    else os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")), "bocal-laser")
+WINDOWS = os.name == "nt"
 ANCIEN_CONFIG = os.path.join(os.path.dirname(DOSSIER_CONFIG), "atelier-laser")
 # materiaux.json est partagé avec l'extension Inkscape. Installé par le paquet
 # .deb (dossier non modifiable), il est copié dans la configuration de
@@ -53,7 +56,9 @@ FICHIER_REGLAGES = os.path.join(DOSSIER_CONFIG, "reglages.json")
 FICHIER_SECOURS = os.path.join(DOSSIER_CONFIG, "secours.blaser")
 FICHIER_MESURES = os.path.join(DOSSIER_CONFIG, "mesures.log")
 
-FENETRE = None  # fenêtre GTK, pour les boîtes de dialogue d'enregistrement
+FENETRE = None  # fenêtre GTK (ou pywebview sous Windows), pour les boîtes de dialogue
+# Sous Windows, pas de fenêtre console pour les programmes lancés (Inkscape)
+SANS_CONSOLE = {"creationflags": 0x08000000} if os.name == "nt" else {}
 MACHINES = {**xc.MACHINES, "RS": sm.MACHINE}
 
 
@@ -238,6 +243,13 @@ def infos_machine(ip):
 def _commande_inkscape():
     if shutil.which("inkscape"):
         return ["inkscape"]
+    if WINDOWS:
+        for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"), os.environ.get("LOCALAPPDATA")):
+            for sous in ("Inkscape\\bin\\inkscape.exe", "Programs\\Inkscape\\bin\\inkscape.exe"):
+                exe = base and os.path.join(base, sous)
+                if exe and os.path.isfile(exe):
+                    return [exe]
+        return None
     if shutil.which("flatpak"):
         r = subprocess.run(["flatpak", "info", "org.inkscape.Inkscape"], capture_output=True)
         if r.returncode == 0:
@@ -249,13 +261,13 @@ def texte_en_chemin(svg):
     cmd = _commande_inkscape()
     if not cmd:
         raise RuntimeError("Inkscape est nécessaire pour convertir un texte en chemin.")
-    dossier = tempfile.mkdtemp(prefix="bocal-laser-", dir="/tmp")
+    dossier = tempfile.mkdtemp(prefix="bocal-laser-", dir="/tmp" if cmd[0] == "flatpak" else None)
     entree, sortie = os.path.join(dossier, "texte.svg"), os.path.join(dossier, "chemin.svg")
     with open(entree, "w", encoding="utf-8") as f:
         f.write(svg)
     r = subprocess.run(cmd + [entree, "--actions=select-all:all;object-to-path",
                               "--export-plain-svg", f"--export-filename={sortie}"],
-                       capture_output=True, text=True, timeout=120)
+                       capture_output=True, text=True, timeout=120, **SANS_CONSOLE)
     if not os.path.exists(sortie):
         raise RuntimeError(f"Conversion impossible : {r.stderr[-300:]}")
     with open(sortie, encoding="utf-8") as f:
@@ -320,8 +332,36 @@ def materiaux_xtool():
     return _cache_xtool["liste"]
 
 
+def _polices_windows():
+    """Familles de polices déclarées dans le registre de Windows."""
+    import winreg
+    noms = set()
+    for racine in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        try:
+            cle = winreg.OpenKey(racine, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts")
+        except OSError:
+            continue
+        with cle:
+            for i in range(winreg.QueryInfoKey(cle)[1]):
+                nom = winreg.EnumValue(cle, i)[0]
+                if nom.startswith("@"):  # variantes verticales des polices asiatiques
+                    continue
+                nom = re.sub(r"\s*\(.*\)$", "", nom)
+                for famille in nom.split(" & "):
+                    famille = re.sub(r"\s+(Bold|Italic|Regular|Light|Medium|Black|Semibold|SemiBold|Oblique|Condensed|Thin)\b.*$", "", famille)
+                    if famille:
+                        noms.add(famille.strip())
+    return noms
+
+
 def polices():
-    """Familles de polices installées (fc-list), triées."""
+    """Familles de polices installées (fc-list, ou registre sous Windows), triées."""
+    if WINDOWS:
+        try:
+            noms = _polices_windows()
+        except OSError:
+            noms = set()
+        return sorted(noms | {"Arial", "Times New Roman", "Courier New"}, key=str.lower)
     try:
         r = subprocess.run(["fc-list", "--format", "%{family[0]}\n"], capture_output=True, text=True, timeout=10)
         noms = {n.strip() for n in r.stdout.splitlines() if n.strip() and not n.startswith(".")}
@@ -330,8 +370,24 @@ def polices():
     return sorted(noms | {"Sans", "Serif", "Monospace"}, key=str.lower)
 
 
+def _dialogue_webview(enregistrer, nom_defaut="", filtre_nom="", motif=""):
+    """Boîtes Ouvrir / Enregistrer de pywebview (Windows)."""
+    import webview
+    genre = getattr(getattr(webview, "FileDialog", None), "SAVE" if enregistrer else "OPEN", None)
+    if genre is None:
+        genre = webview.SAVE_DIALOG if enregistrer else webview.OPEN_DIALOG
+    types = (f"{filtre_nom} ({motif})",) if enregistrer else ("Projet Boc@l Laser (*.blaser;*.alaser)",)
+    r = FENETRE.create_file_dialog(genre, directory=os.path.join(os.path.expanduser("~"), "Documents"),
+                                   save_filename=nom_defaut, file_types=types)
+    if not r:
+        return None
+    return r if isinstance(r, str) else r[0]
+
+
 def demander_ouverture():
     """Boîte « Ouvrir » GTK pour un projet. Renvoie le chemin, None si annulé."""
+    if getattr(FENETRE, "create_file_dialog", None):
+        return _dialogue_webview(False)
     from gi.repository import Gio, GLib, Gtk
 
     fini = threading.Event()
@@ -367,9 +423,11 @@ def demander_chemin(nom_defaut, filtre_nom, motif):
     """Boîte « Enregistrer sous » GTK, appelée depuis un fil du serveur.
     Renvoie le chemin choisi, None si annulé. Sans fenêtre GTK : ~/Documents."""
     if FENETRE is None:
-        dossier = os.path.join(os.path.expanduser("~/Documents"), "Boc@l Laser")
+        dossier = os.path.join(os.path.expanduser("~"), "Documents", "Boc@l Laser")
         os.makedirs(dossier, exist_ok=True)
         return os.path.join(dossier, nom_defaut)
+    if getattr(FENETRE, "create_file_dialog", None):
+        return _dialogue_webview(True, nom_defaut, filtre_nom, motif)
     from gi.repository import Gio, GLib, Gtk
 
     fini = threading.Event()
@@ -655,6 +713,33 @@ def fenetre_gtk(url):
     app.run([])
 
 
+def _webview2_installe():
+    """Le moteur Edge WebView2 (fourni avec Windows 11 et Windows 10 à jour) est-il là ?"""
+    import winreg
+    guid = r"\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+    for racine, chemin in ((winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients" + guid),
+                           (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\EdgeUpdate\Clients" + guid),
+                           (winreg.HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\EdgeUpdate\Clients" + guid)):
+        try:
+            with winreg.OpenKey(racine, chemin) as cle:
+                if winreg.QueryValueEx(cle, "pv")[0] not in ("", "0.0.0.0"):
+                    return True
+        except OSError:
+            pass
+    return False
+
+
+def fenetre_windows(url):
+    """Fenêtre pywebview avec le moteur Edge WebView2 (jamais l'ancien moteur d'Internet Explorer)."""
+    global FENETRE
+    if not _webview2_installe():
+        raise ImportError("moteur Edge WebView2 absent")
+    import webview
+    FENETRE = webview.create_window("Boc@l Laser", url, width=1440, height=900, maximized=True,
+                                    min_size=(1000, 650), text_select=True)
+    webview.start(gui="edgechromium", private_mode=False)
+
+
 def migrer_config():
     """Reprend la configuration d'Atelier Laser (ancien nom) au premier lancement :
     réglages, matériaux, clé OctoPrint, recalage de la caméra."""
@@ -677,9 +762,11 @@ def main():
             pass
         return
     try:
-        fenetre_gtk(url)
-    except (ImportError, ValueError) as e:
-        print(f"Fenêtre GTK/WebKit indisponible ({e}), ouverture dans le navigateur : {url}")
+        (fenetre_windows if WINDOWS else fenetre_gtk)(url)
+    except Exception as e:  # pas de fenêtre intégrée : le navigateur fait l'affaire
+        FENETRE_ERREUR = f"{type(e).__name__}: {e}"
+        print(f"Fenêtre intégrée indisponible ({FENETRE_ERREUR}), ouverture dans le navigateur : {url}")
+        globals()["FENETRE"] = None
         webbrowser.open(url)
         try:
             threading.Event().wait()

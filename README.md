@@ -16,6 +16,16 @@ enregistrés, recalage de la caméra) dans `~/.config/bocal-laser`.
 
 ## Installation
 
+Trois versions, construites depuis Linux :
+
+| Version | Fichier | Construction |
+|---|---|---|
+| Linux (Debian, Ubuntu, Zorin, Mint) | `dist/bocal-laser_0.3.0_all.deb` | `bash construire_deb.sh` |
+| Linux (autres distributions) | `dist/bocal-laser-0.3.0-linux.tar.gz` | même commande |
+| Windows 10 et 11 (64 bits) | `dist/BocalLaser-0.3.0-windows.zip` | `bash construire_windows.sh` |
+
+### Linux
+
 **Avec le paquet `.deb`** (Ubuntu 24.04, Zorin OS 18, Linux Mint 22,
 Debian 13 et distributions proches) :
 
@@ -41,6 +51,31 @@ Il faut Python 3, numpy, Pillow, GTK 4 et WebKitGTK 6. Ces paquets sont
 déjà présents sur Ubuntu 24.04, Zorin OS 18 et les distributions proches.
 `installer.sh` indique ceux qui manquent. Sans WebKit, l'interface s'ouvre
 dans le navigateur (`bocal_laser.py --navigateur`).
+
+**Avec l'archive `.tar.gz`** : la décompresser, puis lancer `./installer.sh`
+dans le dossier obtenu.
+
+### Windows
+
+Le zip est autonome : il contient Python 3.12 (version embarquée de
+python.org) avec numpy, Pillow et pywebview. Rien d'autre à installer.
+
+- **Essayer** : décompresser le zip, double-cliquer sur `Boc@l Laser.cmd`.
+- **Installer** : double-cliquer sur `Installer (menu Démarrer et Bureau).cmd`.
+  Le programme est copié dans `%LOCALAPPDATA%\Programs\BocalLaser`, sans
+  droits administrateur, avec un raccourci dans le menu Démarrer et un sur
+  le Bureau.
+- **Si la fenêtre ne s'ouvre pas** : `Boc@l Laser (navigateur).cmd` ouvre
+  l'interface dans le navigateur et affiche les messages d'erreur.
+
+La fenêtre utilise le moteur Microsoft Edge WebView2, fourni avec Windows 11
+et Windows 10 à jour. Sans lui, l'interface s'ouvre dans le navigateur.
+Les réglages sont dans `%APPDATA%\bocal-laser`. « Convertir en chemin »
+demande Inkscape installé dans Program Files.
+
+`construire_windows.sh` télécharge Python embarqué (gardé dans
+`~/.cache/bocal-laser-windows`) et les modules en version Windows avec pip.
+Il faut `curl`, `unzip`, `zip` et ImageMagick (`convert`, pour l'icône).
 
 ## Ce qu'on retrouve de xTool Studio
 
@@ -225,6 +260,11 @@ Robotseed : prise en charge écrite le 10/12/2026 d'après VisiCut et testée
 seulement contre un OctoPrint simulé ; à valider sur la machine (taille du
 plateau, sens de l'axe Y, prise d'origine Z).
 
+Windows : version testée seulement sous Wine (serveur, G-code, réglages,
+polices, ouverture dans le navigateur). La fenêtre Edge WebView2, les boîtes
+Ouvrir / Enregistrer, la recherche des lasers sur le réseau et l'installateur
+restent à essayer sur un vrai PC Windows.
+
 S'y ajoutent les limites propres à Boc@l Laser :
 
 - pas d'édition des nœuds ;
@@ -246,4 +286,5 @@ S'y ajoutent les limites propres à Boc@l Laser :
 | `web/geometrie.js` | lecture des chemins SVG et aplatissement des courbes |
 | `web/icones.js` | icônes |
 | `installer.sh` | installation sans droits administrateur : raccourci dans le menu et commande `bocal-laser` |
-| `construire_deb.sh` | construit le paquet `dist/bocal-laser_VERSION_all.deb` |
+| `construire_deb.sh` | construit le paquet `dist/bocal-laser_VERSION_all.deb` et l'archive `dist/bocal-laser-VERSION-linux.tar.gz` |
+| `construire_windows.sh` | construit la version Windows portable `dist/BocalLaser-VERSION-windows.zip` |

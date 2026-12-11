@@ -77,3 +77,12 @@ EOF
 
 install -d "$SORTIE"
 dpkg-deb --root-owner-group --build "$P" "$SORTIE/bocal-laser_${VERSION}_all.deb"
+
+# Archive Linux pour les autres distributions : décompresser puis lancer ./installer.sh
+ARCH="$TRAVAIL/bocal-laser-$VERSION"
+install -d "$ARCH/web"
+install -m 644 "$ICI"/{xtool_common.py,xtool_raster.py,xtool_studio.py,smoothie.py,materiaux.json,README.md,LICENSE} "$ARCH/"
+install -m 755 "$ICI"/{bocal_laser.py,installer.sh} "$ARCH/"
+install -m 644 "$ICI"/web/* "$ARCH/web/"
+tar -C "$TRAVAIL" -czf "$SORTIE/bocal-laser-$VERSION-linux.tar.gz" "bocal-laser-$VERSION"
+echo "Archive Linux : $SORTIE/bocal-laser-$VERSION-linux.tar.gz"
