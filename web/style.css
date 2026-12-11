@@ -386,3 +386,15 @@ input[type="range"] { width: 100%; accent-color: var(--accent); height: 18px; ma
 .pastille-coul { flex: none; width: 22px; height: 22px; border-radius: 6px; border: 3px solid transparent; box-sizing: border-box; box-shadow: 0 0 0 1px var(--bord); }
 .pastille-coul.plein { border: none; }
 .pastille-coul.autre { display: grid; place-items: center; color: var(--texte-2); }
+.calib .loupe { position: absolute; z-index: 3; width: 160px; height: 160px; border-radius: 50%; overflow: hidden; border: 2px solid #fff; box-shadow: 0 4px 16px rgba(0, 0, 0, .45); pointer-events: none; background: #000; }
+.calib .loupe canvas { display: block; }
+.calib-options { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0 4px; }
+.choix-mesure { display: grid; gap: 10px; margin: 12px 0; }
+.choix-mesure .radio { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.choix-mesure .radio input { margin-top: 3px; accent-color: var(--accent); }
+.choix-mesure .radio small { display: block; color: var(--texte-3); font-size: 12px; }
+.ligne-point { display: flex; align-items: center; gap: 10px; margin-left: 24px; }
+.ligne-point .avec-unite input { width: 70px; }
+.ligne-point.inactif { opacity: .4; pointer-events: none; }
+#surcouche .point-mesure { fill: none; stroke: #ff9500; stroke-width: 1.5; vector-effect: non-scaling-stroke; pointer-events: all; }
+#zone.choix-point, #zone.choix-point * { cursor: crosshair !important; }

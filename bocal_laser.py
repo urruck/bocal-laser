@@ -24,6 +24,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unicodedata
 import urllib.error
 import urllib.request
@@ -55,6 +56,23 @@ if not os.access(RACINE, os.W_OK):
 FICHIER_REGLAGES = os.path.join(DOSSIER_CONFIG, "reglages.json")
 FICHIER_SECOURS = os.path.join(DOSSIER_CONFIG, "secours.blaser")
 FICHIER_MESURES = os.path.join(DOSSIER_CONFIG, "mesures.log")
+# Recalage de la caméra de la P2 par 4 croix, par adresse de machine
+FICHIER_CAMERA_P2 = os.path.join(DOSSIER_CONFIG, "camera-p2.json")
+
+
+def calibration_p2(ip):
+    cal = lire_json(FICHIER_CAMERA_P2, {}).get(ip)
+    return cal if cal and len(cal.get("image", [])) == 4 and len(cal.get("plateau", [])) == 4 else None
+
+
+def photo_p2(ip, eclairage=True, corriger=True):
+    """Photo de la P2 redressée par le calibrage d'usine (4 px/mm), puis, si la
+    caméra a été recalée par 4 croix, corrigée pour que les croix tombent juste."""
+    image = xc.redresser(xc.photo_brute(ip, eclairage), xc.calibration_camera(ip))
+    cal = calibration_p2(ip) if corriger else None
+    if cal:
+        image = sm.corriger(image, cal["image"], cal["plateau"], image.size, xc.PX_PAR_MM, fond=(0, 0, 0))
+    return image, cal
 
 FENETRE = None  # fenêtre GTK (ou pywebview sous Windows), pour les boîtes de dialogue
 # Sous Windows, pas de fenêtre console pour les programmes lancés (Inkscape)
@@ -612,15 +630,31 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 return self._envoyer(200, {"ip": ip, "mode": mode, **infos_machine(ip)})
             if chemin == "/api/etat":
                 return self._envoyer(200, {"mode": xc.mode_actuel(d["ip"])})
-            if chemin == "/api/camera":
+            if chemin in ("/api/camera", "/api/photo"):
                 ip = d["ip"]
                 xc.verifier_libre(ip)
-                image = xc.redresser(xc.photo_brute(ip, d.get("eclairage", True)), xc.calibration_camera(ip))
+                # /api/photo : sans la correction des 4 croix, pour les recliquer
+                image, cal = photo_p2(ip, d.get("eclairage", True), corriger=chemin == "/api/camera")
                 tampon = io.BytesIO()
-                image.save(tampon, "JPEG", quality=85)
-                return self._envoyer(200, {
-                    "image": "data:image/jpeg;base64," + base64.b64encode(tampon.getvalue()).decode("ascii"),
-                    "largeur": image.width / xc.PX_PAR_MM, "hauteur": image.height / xc.PX_PAR_MM})
+                image.save(tampon, "JPEG", quality=88)
+                rep = {"image": "data:image/jpeg;base64," + base64.b64encode(tampon.getvalue()).decode("ascii"),
+                       "largeur": image.width / xc.PX_PAR_MM, "hauteur": image.height / xc.PX_PAR_MM}
+                if chemin == "/api/photo":
+                    rep.update(taille=list(image.size), px_par_mm=xc.PX_PAR_MM, calibration=calibration_p2(ip))
+                elif cal:
+                    rep["recalage"] = {"epaisseur": cal.get("epaisseur"), "date": cal.get("date")}
+                return self._envoyer(200, rep)
+            if chemin == "/api/calibration_camera":
+                ip = d["ip"]
+                toutes = lire_json(FICHIER_CAMERA_P2, {})
+                if d.get("effacer"):
+                    toutes.pop(ip, None)
+                elif d.get("image"):
+                    sm.verifier_reperes(d["image"], d["plateau"])
+                    toutes[ip] = {"image": d["image"], "plateau": d["plateau"], "taille_image": d.get("taille_image"),
+                                  "epaisseur": d.get("epaisseur"), "date": time.strftime("%Y-%m-%d %H:%M")}
+                ecrire_json(FICHIER_CAMERA_P2, toutes)
+                return self._envoyer(200, {"calibration": toutes.get(ip)})
             if chemin == "/api/mesurer":
                 support = d.get("support", "plan")
                 ep, details = xc.mesurer_epaisseur(d["ip"], float(d["x"]), float(d["y"]), support)

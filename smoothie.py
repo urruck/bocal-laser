@@ -392,12 +392,7 @@ def lire_calibration():
 
 
 def enregistrer_calibration(points_image, points_plateau, taille_image):
-    if len(points_image) != 4 or len(points_plateau) != 4:
-        raise ValueError("Il faut exactement 4 repères.")
-    try:
-        homographie(points_plateau, points_image)
-    except np.linalg.LinAlgError:
-        raise ValueError("Repères inutilisables : 3 d'entre eux sont alignés ou confondus. Choisissez 4 points en rectangle.")
+    verifier_reperes(points_image, points_plateau)
     os.makedirs(DOSSIER_CONFIG, exist_ok=True)
     cal = {"image": points_image, "plateau": points_plateau, "taille_image": taille_image,
            "date": time.strftime("%Y-%m-%d %H:%M")}
@@ -406,14 +401,29 @@ def enregistrer_calibration(points_image, points_plateau, taille_image):
     return cal
 
 
+def corriger(image, image_pts, plateau_mm, taille_px, px_par_mm, fond=(0, 0, 0, 0)):
+    """Image PIL -> vue du plateau de taille_px, à px_par_mm, telle que les points
+    plateau_mm (mm) tombent sur les points image_pts (pixels de l'image d'entrée)."""
+    from PIL import Image
+    plateau_px = [(x * px_par_mm, y * px_par_mm) for x, y in plateau_mm]
+    m = homographie(plateau_px, image_pts)  # pixel du plateau -> pixel de l'image
+    coeffs = (m / m[2, 2]).flatten()[:8]
+    return image.transform(tuple(taille_px), Image.Transform.PERSPECTIVE, tuple(coeffs),
+                           Image.Resampling.BICUBIC, fillcolor=fond)
+
+
+def verifier_reperes(points_image, points_plateau):
+    if len(points_image) != 4 or len(points_plateau) != 4:
+        raise ValueError("Il faut exactement 4 repères.")
+    try:
+        homographie(points_plateau, points_image)
+    except np.linalg.LinAlgError:
+        raise ValueError("Repères inutilisables : 3 d'entre eux sont alignés ou confondus. Choisissez 4 points en rectangle.")
+
+
 def redresser(jpeg, cal, zone=MACHINE["zone"], px_par_mm=1.0):
     """Photo en biais -> image du plateau vue de dessus (PNG/WebP avec transparence
     hors du champ de la caméra), à px_par_mm pixels par mm."""
     from PIL import Image
     photo = Image.open(io.BytesIO(jpeg)).convert("RGBA")
-    w, h = int(zone[0] * px_par_mm), int(zone[1] * px_par_mm)
-    plateau_px = [(x * px_par_mm, y * px_par_mm) for x, y in cal["plateau"]]
-    m = homographie(plateau_px, cal["image"])  # pixel du plateau -> pixel de la photo
-    coeffs = (m / m[2, 2]).flatten()[:8]
-    return photo.transform((w, h), Image.Transform.PERSPECTIVE, tuple(coeffs),
-                           Image.Resampling.BILINEAR, fillcolor=(0, 0, 0, 0))
+    return corriger(photo, cal["image"], cal["plateau"], (int(zone[0] * px_par_mm), int(zone[1] * px_par_mm)), px_par_mm)

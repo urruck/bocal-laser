@@ -219,12 +219,40 @@ Avec le mode **Panneau alvéolé**, le champ **Épaisseur** devient
 de travail de la tête : Z = distance focale, de 0 à 28 mm. Le panneau doit
 être posé sur les supports de lamelle.
 
+### Recaler la caméra de la P2 (4 croix)
+
+L'arrière-plan de la P2 est redressé par le calibrage d'usine de la machine.
+S'il reste décalé, le bouton **Recaler la caméra** (à côté de « Rafraîchir
+l'arrière-plan ») le corrige avec 4 croix :
+
+1. poser un carton de l'épaisseur habituelle, puis « Graver les 4 croix »
+   (puissance et vitesse de marquage du matériau choisi) et appuyer sur le
+   bouton de la machine ;
+2. « Nouvelle photo », puis cliquer sur les 4 croix dans l'ordre. Une loupe
+   aide à viser, et chaque point se cale tout seul sur le centre de la croix
+   (à 0,1 mm près dans les essais) ;
+3. « Enregistrer ».
+
+La correction (décalage, échelle et biais) est gardée pour chaque P2, par
+adresse, dans `camera-p2.json`. Elle vaut pour l'épaisseur du carton : si le
+matériau est beaucoup plus épais (plus de 2 mm d'écart), un message prévient
+qu'un petit décalage peut revenir. « Revenir au calibrage d'usine » retire la
+correction.
+
 ### Mesure de la hauteur (P2)
 
 **Mesure automatique**, sous **Épaisseur** ou **Distance focale**, mesure
-le matériau avec le capteur infrarouge de la tête. Le point mesuré est le
-centre de la sélection, ou le centre du plateau si rien n'est sélectionné.
-La tête s'y déplace laser éteint, puis revient à l'origine.
+le matériau avec le capteur infrarouge de la tête. La tête se déplace
+laser éteint, puis revient à l'origine. Le point mesuré est au choix :
+
+- le **centre de la sélection** (ou des objets, ou du plateau) ;
+- **toujours le même point du plateau** : X et Y en mm, ou « Choisir sur le
+  plateau » puis un clic. Une cible orange marque ce point sur le plateau.
+
+Le capteur est environ 68 mm à droite du laser : la mesure n'est possible
+qu'à partir de X = 70 mm. L'option **Mesurer automatiquement avant chaque
+envoi** refait la mesure juste avant d'envoyer le travail, et le Z du
+travail utilise la valeur mesurée. Le point et l'option sont retenus.
 
 - **Laser plat** : la valeur mesurée est l'épaisseur (0 à 25 mm), et
   Z = 25 − épaisseur.

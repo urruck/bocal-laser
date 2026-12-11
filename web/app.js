@@ -38,6 +38,8 @@ const MODES_LIBRES = ["P_IDLE", "P_SLEEP", "P_WORK_DONE", "Operational"];
 
 const etat = {
   objets: [],
+  // P2 : point de la mesure automatique (centre de la sélection ou point fixe du plateau)
+  pointMesure: { mode: "selection", x: 300, y: 152, avantEnvoi: false },
   sel: new Set(),
   outil: "selection",
   vue: { zoom: 2, px: 40, py: 40 },
@@ -389,6 +391,14 @@ function majSurcouche() {
     const [x0, y0, x1, y1] = boiteObjets(sel);
     el("rect", { class: "sel-cadre multi", x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, s);
   }
+  const pm = etat.pointMesure;
+  if (etat.machine === "P2" && pm.mode === "fixe") {
+    const r = 6 / z, g = el("g", { class: "point-mesure" }, s);
+    el("circle", { cx: pm.x, cy: pm.y, r }, g);
+    el("line", { x1: pm.x - 2 * r, y1: pm.y, x2: pm.x + 2 * r, y2: pm.y }, g);
+    el("line", { x1: pm.x, y1: pm.y - 2 * r, x2: pm.x, y2: pm.y + 2 * r }, g);
+    el("title", {}, g).textContent = `Point de mesure automatique : X ${fmt(pm.x)} · Y ${fmt(pm.y)} mm`;
+  }
   if (glisse && glisse.type === "lasso") {
     const [a, b] = [glisse.debut, glisse.fin];
     el("rect", { class: "lasso", x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), width: Math.abs(b[0] - a[0]), height: Math.abs(b[1] - a[1]) }, s);
@@ -424,7 +434,7 @@ function majPlateau() {
   $("#grille").style.display = etat.grille ? "" : "none";
   $("#outils-camera").hidden = !MACHINES[etat.machine].camera;
   $("#reglage-fond").hidden = !etat.camera.href && !estRS();
-  $("#bouton-calibrer").hidden = !estRS();
+  $("#bouton-calibrer").hidden = !(estRS() || etat.machine === "P2");
   let marque = $("#marque-origine");
   if (!marque) {
     marque = document.createElementNS(NS, "g");
@@ -809,12 +819,22 @@ function choisirOutil(outil) {
   majSurcouche();
 }
 
+let choixPoint = null; // fonction appelée au prochain clic sur le plateau
+
 function brancherCanevas() {
   const c = $("#canevas");
   c.addEventListener("pointerdown", (e) => {
     fermerMenus();
     if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
     const p = versMm(e);
+    if (choixPoint && e.button === 0) {
+      e.preventDefault();
+      const f = choixPoint;
+      choixPoint = null;
+      $("#zone").classList.remove("choix-point");
+      f(p);
+      return;
+    }
     if (e.button === 1 || (e.button === 0 && (etat.outil === "main" || espace))) {
       e.preventDefault();
       glisse = { type: "pan", x: e.clientX, y: e.clientY, px: etat.vue.px, py: etat.vue.py };
@@ -1712,8 +1732,17 @@ async function demarrer(exporterSeulement = false) {
 
 async function envoyer(prepa, bouton) {
   bouton.disabled = true;
-  bouton.innerHTML = '<span class="rond-charge"></span>Envoi du fichier…';
   try {
+    if (etat.machine === "P2" && etat.pointMesure.avantEnvoi) {
+      const { x, y } = pointDeMesure();
+      if (x < X_MIN_MESURE) throw new Error(`mesure automatique impossible à X ${fmt(x)} mm (au moins ${X_MIN_MESURE} mm) : choisissez un point fixe dans « Mesure automatique ».`);
+      bouton.innerHTML = '<span class="rond-charge"></span>Mesure de la hauteur…';
+      const r = await lancerMesure(x, y);
+      if (r.epaisseur === null || r.epaisseur === undefined) { fermerModale(); mesureImpossible(r); return; }
+      toast(etat.support === "alveole" ? `Distance focale mesurée : ${fmt(etat.focale)} mm` : `Épaisseur mesurée : ${fmt(etat.epaisseur)} mm`, "ok");
+      prepa.travail = { ...prepa.travail, epaisseur: etat.epaisseur, focale: etat.focale };
+    }
+    bouton.innerHTML = '<span class="rond-charge"></span>Envoi du fichier…';
     const r = await api("envoyer", { ...prepa.travail, ip: etat.appareil.ip, nom: etat.projet.nom });
     if (estRS()) { pretADemarrer(r); return; }
     modale({
@@ -1926,46 +1955,113 @@ async function rafraichirCamera() {
     }
     etat.camera = { ...etat.camera, href: r.image, l: r.largeur, h: r.hauteur, visible: true };
     majPlateau();
-    toast("Arrière-plan mis à jour", "ok");
+    const rc = r.recalage;
+    if (rc && Number.isFinite(rc.epaisseur) && Math.abs(rc.epaisseur - etat.epaisseur) > 2)
+      toast(`Arrière-plan mis à jour. La caméra a été recalée pour ${fmt(rc.epaisseur)} mm d'épaisseur : avec ${fmt(etat.epaisseur)} mm, il peut rester un petit décalage.`, "", 7000);
+    else toast(rc || estRS() ? "Arrière-plan mis à jour" : "Arrière-plan mis à jour (calibrage d'usine : recalez avec 4 croix si l'image est décalée)", "ok", rc || estRS() ? 2500 : 5000);
   } catch (e) { toast(`Caméra : ${e.message}`, "erreur", 6000); }
   b.classList.remove("charge");
   b.disabled = false;
 }
 
+// Point de mesure : centre de la sélection ou point fixe du plateau
+function pointDeMesure() {
+  const pm = etat.pointMesure;
+  if (pm.mode === "fixe") return { x: pm.x, y: pm.y, ou: "point fixe" };
+  const s = selection().length ? selection() : etat.objets.filter((o) => o.visible !== false && !o.proc.ignorer);
+  const [l, h] = MACHINES[etat.machine].zone;
+  if (!s.length) return { x: l / 2, y: h / 2, ou: "centre du plateau" };
+  const bb = boiteObjets(s);
+  return { x: (bb[0] + bb[2]) / 2, y: (bb[1] + bb[3]) / 2, ou: selection().length ? "centre de la sélection" : "centre des objets" };
+}
+
+// Mesure sans question ; met à jour l'épaisseur (ou la distance focale). Renvoie la réponse.
+async function lancerMesure(x, y) {
+  const alveole = etat.support === "alveole";
+  const r = await api("mesurer", { ip: etat.appareil.ip, x, y, support: etat.support });
+  if (r.epaisseur === null || r.epaisseur === undefined) return r;
+  // Comme xTool Studio : sur le panneau alvéolé, distance focale = 25 − valeur mesurée
+  if (alveole) etat.focale = Math.round((25 - r.epaisseur) * 10) / 10;
+  else etat.epaisseur = Math.round(r.epaisseur * 10) / 10;
+  majChampHauteur();
+  marquerModifie();
+  return r;
+}
+
+function mesureImpossible(r) {
+  const alveole = etat.support === "alveole";
+  const rep = document.createElement("pre");
+  rep.className = "reponse-brute";
+  rep.textContent = JSON.stringify(r.details, null, 2);
+  modale({ titre: "Mesure impossible",
+    corps: `<p>La machine n'a pas rendu de mesure valide (${alveole ? "−3" : "0"} à 25 mm). Réponse reçue, à transmettre pour la mise au point
+      (elle est aussi notée dans <code>~/.config/bocal-laser/mesures.log</code>) :</p>${rep.outerHTML}`,
+    boutons: [{ texte: "Fermer", genre: "primaire" }] });
+}
+
+const X_MIN_MESURE = 70; // la LED infrarouge est ~68 mm à droite du laser
+
 async function mesurerEpaisseur() {
   if (!etat.appareil.connecte) { ouvrirConnexion(); return; }
   const alveole = etat.support === "alveole";
-  const s = selection();
+  const pm = etat.pointMesure;
   const [l, h] = MACHINES[etat.machine].zone;
-  let x = l / 2, y = h / 2;
-  if (s.length) { const bb = boiteObjets(s); x = (bb[0] + bb[2]) / 2; y = (bb[1] + bb[3]) / 2; }
-  const ok = await confirmer("Mesure automatique",
-    `La tête va se déplacer (laser éteint) pour mesurer ${alveole ? "la distance focale" : "l'épaisseur"} au point X ${fmt(x)} · Y ${fmt(y)} mm` +
-    `${s.length ? " (centre de la sélection)" : " (centre du plateau)"}. Le matériau doit être posé sous ce point.<br><br><b>Fonction expérimentale</b> : vérifiez la valeur obtenue.`, "Mesurer");
-  if (!ok) return;
-  const b = $("#btn-mesurer");
-  b.disabled = true;
-  try {
-    const r = await api("mesurer", { ip: etat.appareil.ip, x, y, support: etat.support });
-    if (r.epaisseur === null || r.epaisseur === undefined) {
-      const rep = document.createElement("pre");
-      rep.className = "reponse-brute";
-      rep.textContent = JSON.stringify(r.details, null, 2);
-      modale({ titre: "Mesure impossible",
-        corps: `<p>La machine n'a pas rendu de mesure valide (${alveole ? "−3" : "0"} à 25 mm). Réponse reçue, à transmettre pour la mise au point
-          (elle est aussi notée dans <code>~/.config/bocal-laser/mesures.log</code>) :</p>${rep.outerHTML}`,
-        boutons: [{ texte: "Fermer", genre: "primaire" }] });
-      b.disabled = false;
-      return;
+  const auto = pointDeMesure();
+  const m = modale({
+    titre: "Mesure automatique",
+    corps: `<p>La tête se déplace (laser éteint) pour mesurer ${alveole ? "la distance focale" : "l'épaisseur"}, puis revient à l'origine. Le matériau doit être posé sous le point de mesure.</p>` +
+      `<div class="choix-mesure">` +
+      `<label class="radio"><input type="radio" name="pm" value="selection"${pm.mode !== "fixe" ? " checked" : ""}><span>Au centre de la sélection (sinon des objets)<small>X ${fmt(pm.mode === "fixe" ? NaN : auto.x)} · Y ${fmt(pm.mode === "fixe" ? NaN : auto.y)} mm</small></span></label>` +
+      `<label class="radio"><input type="radio" name="pm" value="fixe"${pm.mode === "fixe" ? " checked" : ""}><span>Toujours au même point du plateau</span></label>` +
+      `<div class="ligne-point" id="ligne-point"><div class="avec-unite"><span>X</span><input type="number" id="pm-x" min="${X_MIN_MESURE}" max="${l}" step="1" value="${fmt(pm.x)}"><span>mm</span></div>` +
+      `<div class="avec-unite"><span>Y</span><input type="number" id="pm-y" min="0" max="${h}" step="1" value="${fmt(pm.y)}"><span>mm</span></div>` +
+      `<button class="btn petit secondaire" id="pm-choisir">${icone("selection", 16)}Choisir sur le plateau</button></div>` +
+      `<label class="interrupteur"><input type="checkbox" id="pm-avant"${pm.avantEnvoi ? " checked" : ""}><span></span>Mesurer automatiquement avant chaque envoi</label>` +
+      `</div><div class="note info">${icone("info", 18)}<span>La mesure n'est possible qu'à partir de X = ${X_MIN_MESURE} mm (le capteur est à droite du laser). <b>Fonction expérimentale</b> : vérifiez la valeur obtenue.</span></div>`,
+    boutons: [
+      { texte: "Annuler" },
+      { texte: "Enregistrer le réglage", action: () => { if (lire()) { fermerModale(); toast("Point de mesure enregistré", "ok"); } } },
+      { texte: "Mesurer", genre: "primaire", icone: "mesure", id: "pm-mesurer", action: async (b) => {
+        if (!lire()) return;
+        const { x, y } = pointDeMesure();
+        if (x < X_MIN_MESURE) { toast(`Point trop à gauche : X doit être d'au moins ${X_MIN_MESURE} mm.`, "erreur"); return; }
+        b.disabled = true;
+        b.innerHTML = '<span class="rond-charge"></span>Mesure…';
+        try {
+          const r = await lancerMesure(x, y);
+          fermerModale();
+          if (r.epaisseur === null || r.epaisseur === undefined) return mesureImpossible(r);
+          toast(alveole ? `Distance focale mesurée : ${fmt(etat.focale)} mm` : `Épaisseur mesurée : ${fmt(etat.epaisseur)} mm`, "ok");
+        } catch (e) { b.disabled = false; b.innerHTML = icone("mesure", 17) + "Mesurer"; toast(`Mesure : ${e.message}`, "erreur", 7000); }
+      } },
+    ],
+  });
+  const majLigne = () => { $("#ligne-point", m).classList.toggle("inactif", $("input[name=pm]:checked", m).value !== "fixe"); };
+  $$("input[name=pm]", m).forEach((r) => (r.onchange = majLigne));
+  majLigne();
+  function lire() {
+    const mode = $("input[name=pm]:checked", m).value;
+    const x = lireNombre($("#pm-x", m).value), y = lireNombre($("#pm-y", m).value);
+    if (mode === "fixe" && !(x >= X_MIN_MESURE && x <= l && y >= 0 && y <= h)) {
+      toast(`Point de mesure : X de ${X_MIN_MESURE} à ${l} mm, Y de 0 à ${h} mm.`, "erreur"); return false;
     }
-    // Comme xTool Studio : sur le panneau alvéolé, distance focale = 25 − valeur mesurée
-    if (alveole) etat.focale = Math.round((25 - r.epaisseur) * 10) / 10;
-    else etat.epaisseur = Math.round(r.epaisseur * 10) / 10;
-    majChampHauteur();
-    marquerModifie();
-    toast(alveole ? `Distance focale mesurée : ${fmt(etat.focale)} mm` : `Épaisseur mesurée : ${fmt(etat.epaisseur)} mm`, "ok");
-  } catch (e) { toast(`Mesure : ${e.message}`, "erreur", 7000); }
-  b.disabled = false;
+    etat.pointMesure = { mode, x: Number.isFinite(x) ? x : pm.x, y: Number.isFinite(y) ? y : pm.y, avantEnvoi: $("#pm-avant", m).checked };
+    sauverReglages();
+    majSurcouche();
+    return true;
+  }
+  $("#pm-choisir", m).onclick = () => {
+    const avant = $("#pm-avant", m).checked;
+    fermerModale();
+    toast("Cliquez sur le plateau à l'endroit de la mesure", "", 4000);
+    $("#zone").classList.add("choix-point");
+    choixPoint = ([x, y]) => {
+      etat.pointMesure = { mode: "fixe", x: Math.round(borne(x, X_MIN_MESURE, l)), y: Math.round(borne(y, 0, h)), avantEnvoi: avant };
+      sauverReglages();
+      majSurcouche();
+      mesurerEpaisseur();
+    };
+  };
 }
 
 // --- Robotseed : OctoPrint, démarrage, suivi, origine, caméra ---------------------------------
@@ -2108,42 +2204,94 @@ async function priseOrigine() {
   catch (e) { toast(e.message, "erreur", 7000); }
 }
 
-// Recalage de la caméra : 4 repères gravés (ou posés) à des positions connues du
-// plateau, cliqués sur la photo. La photo en biais est ensuite redressée en vue de dessus.
-const REPERES_DEFAUT = [[150, 150], [450, 150], [450, 450], [150, 450]];
+// Recalage de la caméra : 4 croix gravées (ou repères posés) à des positions connues
+// du plateau, cliquées sur la photo.
+// Robotseed : la photo en biais est redressée en vue de dessus.
+// P2 : la photo déjà redressée par le calibrage d'usine est corrigée (décalage,
+// échelle, biais) pour que les croix tombent exactement à leur place.
+const REPERES_DEFAUT = { RS: [[150, 150], [450, 150], [450, 450], [150, 450]], P2: [[80, 50], [520, 50], [520, 255], [80, 255]] };
+
+// Centre d'une croix sombre près du clic : profils d'intensité des lignes et des
+// colonnes dans une fenêtre autour du point ; renvoie null si rien de net.
+function affinerCroix(img, x, y, rayon) {
+  const r = Math.round(rayon), cote = 2 * r + 1;
+  const cv = document.createElement("canvas");
+  cv.width = cote; cv.height = cote;
+  const ctx = cv.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(img, Math.round(x) - r, Math.round(y) - r, cote, cote, 0, 0, cote, cote);
+  const d = ctx.getImageData(0, 0, cote, cote).data;
+  const lignes = new Float64Array(cote), colonnes = new Float64Array(cote);
+  for (let j = 0; j < cote; j++) for (let i = 0; i < cote; i++) {
+    const k = (j * cote + i) * 4;
+    const sombre = 255 - (0.299 * d[k] + 0.587 * d[k + 1] + 0.114 * d[k + 2]);
+    lignes[j] += sombre; colonnes[i] += sombre;
+  }
+  const pic = (t) => {
+    // lissage léger, puis maximum s'il ressort nettement du reste
+    const l = Array.from(t, (_, i) => (t[Math.max(0, i - 1)] + 2 * t[i] + t[Math.min(cote - 1, i + 1)]) / 4);
+    let im = 0;
+    for (let i = 1; i < cote; i++) if (l[i] > l[im]) im = i;
+    const tri = l.slice().sort((a, b) => a - b), med = tri[cote >> 1];
+    const ecart = Math.sqrt(l.reduce((s, v) => s + (v - med) ** 2, 0) / cote) || 1;
+    if (l[im] - med < 2.5 * ecart || im < 2 || im > cote - 3) return null;
+    // sommet sub-pixel (parabole sur 3 points)
+    const a = l[im - 1], b = l[im], c = l[im + 1], den = a - 2 * b + c;
+    return im + (den ? (a - c) / (2 * den) : 0);
+  };
+  const cx = pic(colonnes), cy = pic(lignes);
+  if (cx === null || cy === null) return null;
+  return [Math.round(x) - r + cx, Math.round(y) - r + cy];
+}
 
 async function calibrerCamera() {
-  if (!etat.appareil.connecte || !estRS()) { ouvrirConnexion(); return; }
+  const rs = estRS(), p2 = etat.machine === "P2";
+  if (!etat.appareil.connecte || !(rs || p2)) { ouvrirConnexion(); return; }
   let photo;
-  try { photo = await api("photo", { ip: etat.appareil.ip, machine: "RS" }); }
+  try { photo = await api("photo", { ip: etat.appareil.ip, machine: etat.machine }); }
   catch (e) { toast(`Caméra : ${e.message}`, "erreur", 6000); return; }
   const anc = photo.calibration;
-  const plateau = (anc?.plateau || REPERES_DEFAUT).map((p) => [...p]);
+  const plateau = (anc?.plateau || REPERES_DEFAUT[etat.machine]).map((p) => [...p]);
   const image = (anc?.image || []).map((p) => [...p]);
   let courant = image.length >= 4 ? 0 : image.length;
-  const [tw, th] = photo.taille;
+  let [tw, th] = photo.taille;
+  let affiner = true;
+  const consignes = rs
+    ? `1. Gravez 4 croix sur un carton posé sur le plateau (bouton « Graver les 4 croix », après la <b>prise d'origine</b>), puis revenez ici ; ou placez 4 repères à des positions connues.<br>`
+    : `1. Posez un carton de l'épaisseur habituelle (épaisseur actuelle : <b>${fmt(etat.epaisseur)} mm</b>), puis « Graver les 4 croix » et appuyez sur le bouton de la machine. Revenez ici et prenez une nouvelle photo.<br>`;
   const m = modale({
-    titre: "Recaler la caméra sur le plateau", large: true,
-    corps: `<p>1. Gravez 4 croix sur un carton posé sur le plateau (bouton « Graver les 4 croix », après la <b>prise d'origine</b>), puis revenez ici ; ou placez 4 repères à des positions connues.<br>` +
-      `2. Cliquez sur chaque croix dans la photo, dans l'ordre 1 → 4 (le numéro en couleur est le prochain à placer).</p>` +
-      `<div class="calib" id="calib"><img id="calib-img" src="${photo.image}" alt="photo de la caméra"></div>` +
+    titre: rs ? "Recaler la caméra sur le plateau" : "Recaler la caméra de la P2 (4 croix)", large: true,
+    corps: `<p>${consignes}` +
+      `2. Cliquez sur chaque croix dans la photo, dans l'ordre 1 → 4 (le numéro en couleur est le prochain à placer). Le point se cale tout seul sur le centre de la croix.</p>` +
+      `<div class="calib" id="calib"><img id="calib-img" src="${photo.image}" alt="photo de la caméra"><div class="loupe" id="loupe" hidden><canvas width="160" height="160"></canvas></div></div>` +
+      `<div class="calib-options"><label class="interrupteur"><input type="checkbox" id="calib-affiner" checked><span></span>Caler le point sur le centre de la croix</label>` +
+      (p2 && anc ? `<button class="lien" id="calib-effacer">Revenir au calibrage d'usine</button>` : "") + `</div>` +
       `<div class="calib-points" id="calib-points"></div>`,
     boutons: [
       { texte: "Annuler" },
-      { texte: "Nouvelle photo", icone: "camera", action: async () => {
-        try { const r = await api("photo", { ip: etat.appareil.ip, machine: "RS" }); $("#calib-img").src = r.image; } catch (e) { toast(e.message, "erreur"); }
+      { texte: "Nouvelle photo", icone: "camera", action: async (b) => {
+        b.disabled = true;
+        try { const r = await api("photo", { ip: etat.appareil.ip, machine: etat.machine }); $("#calib-img").src = r.image; [tw, th] = r.taille; } catch (e) { toast(e.message, "erreur"); }
+        b.disabled = false;
       } },
       { texte: "Graver les 4 croix", icone: "laser", action: async (b) => {
         lirePoints();
         b.disabled = true;
-        try { const r = await api("envoyer", { ip: etat.appareil.ip, machine: "RS", reperes: plateau }); pretADemarrer(r); }
-        catch (e) { b.disabled = false; toast(e.message, "erreur", 7000); }
+        try {
+          if (rs) { const r = await api("envoyer", { ip: etat.appareil.ip, machine: "RS", reperes: plateau }); pretADemarrer(r); return; }
+          const chemins = plateau.flatMap(([x, y]) => [[[x - 6, y], [x + 6, y]], [[x, y - 6], [x, y + 6]]]);
+          const p = paramsPour("contour", false);
+          await api("envoyer", { ip: etat.appareil.ip, machine: "P2", nom: "reperes-camera", epaisseur: etat.epaisseur, support: etat.support, focale: etat.focale,
+            blocs: [{ nom: "Croix de recalage", type: "contour", chemins, puissance: p.puissance, vitesse: p.vitesse, passes: 1, air: p.air }] });
+          toast("Croix envoyées : appuyez sur le bouton de la machine, puis « Nouvelle photo ».", "ok", 8000);
+          sonderEtat();
+        } catch (e) { toast(e.message, "erreur", 7000); }
+        b.disabled = false;
       } },
       { texte: "Enregistrer", genre: "primaire", icone: "coche", action: async () => {
         lirePoints();
-        if (image.length < 4) { toast("Placez les 4 repères sur la photo", "erreur"); return; }
+        if (image.filter(Boolean).length < 4) { toast("Placez les 4 repères sur la photo", "erreur"); return; }
         try {
-          await api("calibration_camera", { machine: "RS", image, plateau, taille_image: photo.taille });
+          await api("calibration_camera", { ip: etat.appareil.ip, machine: etat.machine, image, plateau, taille_image: [tw, th], epaisseur: etat.epaisseur });
           fermerModale();
           toast("Caméra recalée", "ok");
           rafraichirCamera();
@@ -2153,6 +2301,13 @@ async function calibrerCamera() {
   });
   const img = $("#calib-img", m);
   const zone = $("#calib", m);
+  const loupe = $("#loupe", m);
+  $("#calib-affiner", m).onchange = (e) => { affiner = e.target.checked; };
+  const eff = $("#calib-effacer", m);
+  if (eff) eff.onclick = async () => {
+    try { await api("calibration_camera", { ip: etat.appareil.ip, machine: "P2", effacer: true }); fermerModale(); toast("Calibrage d'usine rétabli", "ok"); rafraichirCamera(); }
+    catch (e) { toast(e.message, "erreur"); }
+  };
   function lirePoints() {
     for (let i = 0; i < 4; i++) {
       const x = lireNombre($(`#cp-x${i}`)?.value), y = lireNombre($(`#cp-y${i}`)?.value);
@@ -2161,22 +2316,50 @@ async function calibrerCamera() {
   }
   function dessiner() {
     $$(".point", zone).forEach((p) => p.remove());
-    image.forEach(([x, y], i) => {
+    image.forEach((pt, i) => {
+      if (!pt) return;
       const p = document.createElement("div");
       p.className = "point";
       p.textContent = i + 1;
-      p.style.left = `${(x / tw) * 100}%`;
-      p.style.top = `${(y / th) * 100}%`;
+      p.style.left = `${(pt[0] / tw) * 100}%`;
+      p.style.top = `${(pt[1] / th) * 100}%`;
       zone.append(p);
     });
     $("#calib-points", m).innerHTML = `<b></b><b>X (mm)</b><b>Y (mm, depuis le haut du plateau)</b>` + plateau.map(([x, y], i) =>
       `<span class="${i === courant ? "actif" : ""}">Repère ${i + 1}${image[i] ? " ✓" : ""}</span>` +
       `<input id="cp-x${i}" type="text" inputmode="decimal" value="${fmt(x, 2)}"><input id="cp-y${i}" type="text" inputmode="decimal" value="${fmt(y, 2)}">`).join("");
   }
+  const pointImage = (e) => {
+    const r = img.getBoundingClientRect();
+    return [((e.clientX - r.left) / r.width) * tw, ((e.clientY - r.top) / r.height) * th];
+  };
+  // Loupe ×4 autour du pointeur, pour viser la croix
+  zone.onpointermove = (e) => {
+    const [x, y] = pointImage(e);
+    const cv = $("canvas", loupe), ctx = cv.getContext("2d");
+    const k = img.naturalWidth / tw, cote = 40 * k;
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, 160, 160);
+    ctx.drawImage(img, x * k - cote / 2, y * k - cote / 2, cote, cote, 0, 0, 160, 160);
+    ctx.strokeStyle = "#ff3b30"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(80, 0); ctx.lineTo(80, 160); ctx.moveTo(0, 80); ctx.lineTo(160, 80); ctx.stroke();
+    const r = zone.getBoundingClientRect();
+    const lx = e.clientX - r.left, ly = e.clientY - r.top;
+    loupe.style.left = `${lx + (lx > r.width - 190 ? -180 : 20)}px`;
+    loupe.style.top = `${ly + (ly > r.height - 190 ? -180 : 20)}px`;
+    loupe.hidden = false;
+  };
+  zone.onpointerleave = () => { loupe.hidden = true; };
   zone.onclick = (e) => {
     lirePoints();
-    const r = img.getBoundingClientRect();
-    const x = ((e.clientX - r.left) / r.width) * tw, y = ((e.clientY - r.top) / r.height) * th;
+    let [x, y] = pointImage(e);
+    if (affiner) {
+      // fenêtre de ±8 mm (P2, 4 px/mm) ou 2,5 % de la photo (Robotseed)
+      const k = img.naturalWidth / tw;
+      const rayon = (p2 ? 8 * (photo.px_par_mm || 4) : 0.025 * tw) * k;
+      const c = affinerCroix(img, x * k, y * k, rayon);
+      if (c) { x = c[0] / k; y = c[1] / k; } else toast("Centre de la croix non trouvé : point placé au clic.", "", 3000);
+    }
     image[courant] = [Math.round(x * 10) / 10, Math.round(y * 10) / 10];
     courant = (courant + 1) % 4;
     dessiner();
@@ -2285,7 +2468,7 @@ function sauverReglages() {
   api("reglages", {
     ip: etat.appareil.ip, derniereIp: etat.derniereIp || "", machine: etat.machine, theme: etat.theme, grille: etat.grille,
     ratio: etat.ratio !== false, cadrage: etat.cadrage || null, laser: etat.laser,
-    support: etat.support, focale: etat.focale, focaleRS: etat.focaleRS, couleurs: etat.couleurs || {},
+    support: etat.support, focale: etat.focale, focaleRS: etat.focaleRS, couleurs: etat.couleurs || {}, pointMesure: etat.pointMesure,
   }).catch(() => {});
 }
 
@@ -2490,6 +2673,7 @@ async function init() {
     if (Number.isFinite(r.focale)) etat.focale = r.focale;
     if (Number.isFinite(r.focaleRS)) etat.focaleRS = r.focaleRS;
     if (r.couleurs && typeof r.couleurs === "object") etat.couleurs = r.couleurs;
+    if (r.pointMesure && Number.isFinite(r.pointMesure.x)) etat.pointMesure = { ...etat.pointMesure, ...r.pointMesure };
     etat.derniereIp = r.derniereIp || "";
     etat.appareil.ip = r.ip || "";
     etat.avecFenetre = r._fenetre !== false;
