@@ -16,13 +16,14 @@ enregistrés, recalage de la caméra) dans `~/.config/bocal-laser`.
 
 ## Installation
 
-Trois versions, construites depuis Linux :
+Quatre fichiers, construits depuis Linux :
 
 | Version | Fichier | Construction |
 |---|---|---|
 | Linux (Debian, Ubuntu, Zorin, Mint) | `dist/bocal-laser_0.3.0_all.deb` | `bash construire_deb.sh` |
 | Linux (autres distributions) | `dist/bocal-laser-0.3.0-linux.tar.gz` | même commande |
-| Windows 10 et 11 (64 bits) | `dist/BocalLaser-0.3.0-windows.zip` | `bash construire_windows.sh` |
+| Windows 10 et 11 (64 bits), installateur | `dist/BocalLaser-0.3.0-setup.exe` | `bash construire_setup.sh` |
+| Windows 10 et 11 (64 bits), portable | `dist/BocalLaser-0.3.0-windows.zip` | `bash construire_windows.sh` |
 
 ### Linux
 
@@ -57,7 +58,16 @@ dans le dossier obtenu.
 
 ### Windows
 
-Le zip est autonome : il contient Python 3.12 (version embarquée de
+**Le plus simple : l'installateur** `BocalLaser-0.3.0-setup.exe`. Double-cliquer
+dessus et suivre les étapes. Il installe Boc@l Laser pour le compte courant,
+sans droits administrateur, dans `%LOCALAPPDATA%\Programs\BocalLaser`, avec
+un raccourci dans le menu Démarrer et un sur le Bureau. On le désinstalle
+depuis Paramètres > Applications. Les réglages sont gardés. L'installateur
+n'est pas signé : Windows SmartScreen peut afficher « Windows a protégé votre
+ordinateur ». Cliquer alors sur « Informations complémentaires », puis
+« Exécuter quand même ».
+
+**Version portable** : le zip est autonome : il contient Python 3.12 (version embarquée de
 python.org) avec numpy, Pillow et pywebview. Rien d'autre à installer.
 
 - **Essayer** : décompresser le zip, double-cliquer sur `Boc@l Laser.cmd`.
@@ -76,6 +86,10 @@ demande Inkscape installé dans Program Files.
 `construire_windows.sh` télécharge Python embarqué (gardé dans
 `~/.cache/bocal-laser-windows`) et les modules en version Windows avec pip.
 Il faut `curl`, `unzip`, `zip` et ImageMagick (`convert`, pour l'icône).
+`construire_setup.sh` emballe ce zip dans l'installateur avec NSIS
+(`installateur.nsi`). Il prend `makensis` s'il est installé ; sinon, il
+télécharge les paquets Ubuntu `nsis` et les décompresse dans `~/.cache/nsis`,
+sans `sudo`.
 
 ## Ce qu'on retrouve de xTool Studio
 
@@ -289,8 +303,9 @@ seulement contre un OctoPrint simulé ; à valider sur la machine (taille du
 plateau, sens de l'axe Y, prise d'origine Z).
 
 Windows : version testée seulement sous Wine (serveur, G-code, réglages,
-polices, ouverture dans le navigateur). La fenêtre Edge WebView2, les boîtes
-Ouvrir / Enregistrer, la recherche des lasers sur le réseau et l'installateur
+polices, ouverture dans le navigateur ; installation, raccourcis et
+désinstallation par l'installateur .exe). La fenêtre Edge WebView2, les boîtes
+Ouvrir / Enregistrer et la recherche des lasers sur le réseau
 restent à essayer sur un vrai PC Windows.
 
 S'y ajoutent les limites propres à Boc@l Laser :
