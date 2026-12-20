@@ -2,7 +2,7 @@
 # Construit le paquet Debian/Ubuntu d'Boc@l Laser : dist/bocal-laser_VERSION_all.deb
 # Installation ensuite : sudo apt install ./dist/bocal-laser_VERSION_all.deb
 set -euo pipefail
-VERSION="${1:-0.4.0}"
+VERSION="${1:-0.4.1}"
 ICI="$(cd "$(dirname "$0")" && pwd)"
 RACINE="$ICI"
 SORTIE="$RACINE/dist"
@@ -15,6 +15,7 @@ install -d "$P/usr/share/bocal-laser/web"
 install -m 644 "$ICI"/{xtool_common.py,xtool_raster.py,xtool_studio.py,smoothie.py,chrono.py,nuage.py,tableur.py,materiaux.json} "$P/usr/share/bocal-laser/"
 install -m 755 "$ICI/bocal_laser.py" "$P/usr/share/bocal-laser/"
 install -m 644 "$ICI"/web/* "$P/usr/share/bocal-laser/web/"
+install -d "$P/usr/share/bocal-laser/profils"; install -m 644 "$ICI"/profils/*.json "$P/usr/share/bocal-laser/profils/"
 
 install -d "$P/usr/bin"
 cat > "$P/usr/bin/bocal-laser" <<'EOF'
@@ -84,5 +85,6 @@ install -d "$ARCH/web"
 install -m 644 "$ICI"/{xtool_common.py,xtool_raster.py,xtool_studio.py,smoothie.py,chrono.py,nuage.py,tableur.py,materiaux.json,README.md,LICENSE} "$ARCH/"
 install -m 755 "$ICI"/{bocal_laser.py,installer.sh} "$ARCH/"
 install -m 644 "$ICI"/web/* "$ARCH/web/"
+install -d "$ARCH/profils"; install -m 644 "$ICI"/profils/*.json "$ARCH/profils/"
 tar -C "$TRAVAIL" -czf "$SORTIE/bocal-laser-$VERSION-linux.tar.gz" "bocal-laser-$VERSION"
 echo "Archive Linux : $SORTIE/bocal-laser-$VERSION-linux.tar.gz"

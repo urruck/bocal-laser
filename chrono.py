@@ -57,6 +57,18 @@ def lire_minutes(texte):
         return 0.0
 
 
+def prenom(texte):
+    """Prénom seul (données personnelles réduites au minimum) : premier mot, plus une
+    initiale éventuelle pour distinguer deux homonymes (« Marie D. »)."""
+    mots = str(texte or "").split()
+    if not mots:
+        return ""
+    res = (mots[0][:1].upper() + mots[0][1:])[:30]
+    if len(mots) > 1 and len(mots[1].rstrip(".")) == 1:
+        res += " " + mots[1][0].upper() + "."
+    return res
+
+
 def minutes_entamees(secondes):
     """Temps arrondi à la minute entamée (une seconde de tolérance)."""
     return max(1, math.ceil((secondes - 1) / 60)) if secondes > 0 else 0
@@ -174,9 +186,9 @@ class Journal:
         return _lire_json(self.f_session, None)
 
     def ouvrir_session(self, usager):
-        usager = " ".join(str(usager or "").split())[:80]
+        usager = prenom(usager)
         if not usager:
-            raise ValueError("Indiquez le nom de l'usager.")
+            raise ValueError("Indiquez le prénom de l'usager.")
         s = {"id": time.strftime("%Y%m%d-%H%M-") + uuid.uuid4().hex[:4], "usager": usager,
              "debut": time.strftime("%Y-%m-%d %H:%M")}
         with self.verrou:

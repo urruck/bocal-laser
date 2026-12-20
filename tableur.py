@@ -119,3 +119,60 @@ def classeur(feuilles):
         for i, f in enumerate(feuilles):
             z.writestr(f"xl/worksheets/sheet{i + 1}.xml", _feuille(f))
     return tampon.getvalue()
+
+
+# ---------------------------------------------------------------------------- lecture
+
+_NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+_NS_R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+
+
+def _indice_colonne(ref):
+    n = 0
+    for c in ref:
+        if not c.isalpha():
+            break
+        n = n * 26 + ord(c.upper()) - 64
+    return n - 1
+
+
+def lire(donnees):
+    """Contenu (bytes) d'un .xlsx -> {nom de feuille: lignes (listes de valeurs)}.
+
+    Lit les textes (partagés ou en ligne) et les nombres ; ignore les styles."""
+    import xml.etree.ElementTree as ET
+    z = zipfile.ZipFile(io.BytesIO(donnees))
+    noms = set(z.namelist())
+    partages = []
+    if "xl/sharedStrings.xml" in noms:
+        for si in ET.fromstring(z.read("xl/sharedStrings.xml")).iter(_NS + "si"):
+            partages.append("".join(t.text or "" for t in si.iter(_NS + "t")))
+    cibles = {r.get("Id"): r.get("Target") for r in ET.fromstring(z.read("xl/_rels/workbook.xml.rels"))}
+    res = {}
+    for f in ET.fromstring(z.read("xl/workbook.xml")).iter(_NS + "sheet"):
+        cible = cibles.get(f.get(_NS_R + "id"), "")
+        chemin = cible.lstrip("/") if cible.startswith("/") else "xl/" + cible
+        if chemin not in noms:
+            continue
+        lignes = []
+        for row in ET.fromstring(z.read(chemin)).iter(_NS + "row"):
+            ligne = []
+            for c in row.iter(_NS + "c"):
+                i = _indice_colonne(c.get("r", "")) if c.get("r") else len(ligne)
+                t, v = c.get("t"), c.find(_NS + "v")
+                if t == "inlineStr":
+                    val = "".join(x.text or "" for x in c.iter(_NS + "t"))
+                elif t == "s" and v is not None:
+                    val = partages[int(v.text)]
+                elif t in ("str", "e") and v is not None:
+                    val = v.text or ""
+                elif v is not None and v.text is not None:
+                    val = float(v.text)
+                    if val.is_integer():
+                        val = int(val)
+                else:
+                    val = ""
+                ligne += [""] * (i - len(ligne)) + [val]
+            lignes.append(ligne)
+        res[f.get("name")] = lignes
+    return res

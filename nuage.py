@@ -1,14 +1,16 @@
-"""Envoi des temps de découpe vers un dossier Nextcloud partagé par lien.
+"""Envoi des temps de découpe vers Nextcloud, par un lien de partage.
 
-Dans Nextcloud, on partage un dossier par lien avec le droit de modifier
-(mot de passe facultatif) et on colle ce lien dans Boc@l Laser. Aucun compte
-Nextcloud n'est enregistré sur les postes du fablab.
+Dans Nextcloud, on partage par lien, avec le droit de modifier (mot de passe
+facultatif), soit un classeur .xlsx, soit un dossier, et on colle ce lien dans
+Boc@l Laser. Aucun compte Nextcloud n'est enregistré sur les postes du fablab.
 
 Après chaque travail terminé, chaque poste :
-  1. dépose son journal dans journaux/temps-laser-<poste>.csv ;
-  2. relit les journaux de tous les postes ;
-  3. réécrit « Temps de découpe laser.xlsx » (par mois et par usager, sessions,
-     travaux), qui s'ouvre dans Nextcloud Office, Excel ou LibreOffice.
+  - lien vers un classeur : relit le classeur, remplace les lignes de son poste
+    par son journal local, garde celles des autres postes et le réécrit ;
+  - lien vers un dossier : dépose son journal dans journaux/temps-laser-<poste>.csv,
+    relit les journaux de tous les postes et réécrit « Temps de découpe laser.xlsx ».
+Le classeur (par mois et par usager, sessions, travaux) s'ouvre dans Nextcloud
+Office, Excel ou LibreOffice.
 L'envoi se fait par WebDAV (bibliothèque standard de Python). En cas d'échec
 (pas de réseau…), il est retenté toutes les 5 minutes : le journal local fait foi.
 """
@@ -45,6 +47,7 @@ class Dav:
         self.mdp = mot_de_passe or ""
         self.racine = None
         self.auth = None
+        self.est_fichier = False   # le lien partage un fichier (le classeur) et non un dossier
 
     def _requete(self, methode, url, donnees=None, entetes=None, auth=None):
         req = urllib.request.Request(url, data=donnees, method=methode)
@@ -66,8 +69,9 @@ class Dav:
         derniere = None
         for racine, auth in essais:
             try:
-                self._requete("PROPFIND", racine + "/", entetes={"Depth": "0"}, auth=auth)
+                _, corps = self._requete("PROPFIND", racine + "/", entetes={"Depth": "0"}, auth=auth)
                 self.racine, self.auth = racine, auth
+                self.est_fichier = next(ET.fromstring(corps).iter("{DAV:}collection"), None) is None
                 return
             except urllib.error.HTTPError as e:
                 derniere = e
@@ -90,12 +94,9 @@ class Dav:
             if e.code == 404:
                 return None
             raise
-        noms = []
-        for rep in ET.fromstring(corps).iter("{DAV:}href"):
-            nom = urllib.parse.unquote(rep.text.rstrip("/").rsplit("/", 1)[-1])
-            if nom and nom != dossier:
-                noms.append(nom)
-        return noms
+        hrefs = [h.text or "" for h in ET.fromstring(corps).iter("{DAV:}href")]
+        # la première réponse est le dossier lui-même
+        return [n for n in (urllib.parse.unquote(h.rstrip("/").rsplit("/", 1)[-1]) for h in hrefs[1:]) if n]
 
     def creer_dossier(self, dossier):
         try:
@@ -105,17 +106,20 @@ class Dav:
                 raise
 
     def lire(self, chemin):
-        return self._requete("GET", self._url(chemin), auth=self.auth)[1]
+        """chemin None : le fichier partagé lui-même."""
+        return self._requete("GET", self._url(chemin) if chemin else self.racine, auth=self.auth)[1]
 
     def ecrire(self, chemin, donnees, type_mime="application/octet-stream"):
         try:
-            self._requete("PUT", self._url(chemin), donnees, {"Content-Type": type_mime}, auth=self.auth)
+            self._requete("PUT", self._url(chemin) if chemin else self.racine, donnees, {"Content-Type": type_mime},
+                          auth=self.auth)
         except urllib.error.HTTPError as e:
             if e.code in (401, 403):
                 raise RuntimeError("Le partage Nextcloud est en lecture seule : autorisez la modification "
                                    "dans les réglages du lien.") from None
             if e.code == 423:
-                raise RuntimeError(f"« {chemin} » est verrouillé sur Nextcloud (ouvert en modification ?).") from None
+                raise RuntimeError(f"« {chemin or 'Le classeur'} » est ouvert dans Nextcloud Office, qui le verrouille : "
+                                   "fermez-le, l'envoi sera retenté dans 5 minutes.") from None
             raise
 
 
@@ -125,7 +129,55 @@ def _date_fr(d):
     return "/".join(reversed(d.split("-"))) if d else ""
 
 
-def classeur(lignes, maintenant=None):
+def _date_iso(v):
+    """« 18/12/2026 » ou numéro de série de tableur -> « 2026-12-18 »."""
+    if isinstance(v, (int, float)):
+        return time.strftime("%Y-%m-%d", time.gmtime((v - 25569) * 86400))
+    p = str(v or "").strip().split("/")
+    return f"{p[2]}-{p[1].zfill(2)}-{p[0].zfill(2)}" if len(p) == 3 else str(v or "")
+
+
+def _heure(v):
+    if isinstance(v, (int, float)):   # fraction de jour
+        s = round((v % 1) * 86400)
+        return f"{s // 3600:02d}:{s % 3600 // 60:02d}:{s % 60:02d}"
+    return str(v or "")
+
+
+def _min_texte(v):
+    try:
+        return f"{float(str(v).replace(',', '.')):.2f}".replace(".", ",") if str(v).strip() else ""
+    except ValueError:
+        return ""
+
+
+def lignes_du_classeur(donnees):
+    """Lignes du journal relues dans la feuille « Travaux » d'un classeur écrit par classeur()."""
+    try:
+        feuille = tableur.lire(donnees).get("Travaux") or []
+    except Exception:   # noqa: BLE001 — classeur vide, abîmé ou d'un autre format
+        return []
+    if not feuille:
+        return []
+    entete = [str(x) for x in feuille[0]]
+    res = []
+    for brute in feuille[1:]:
+        v = dict(zip(entete, brute + [""] * (len(entete) - len(brute))))
+        if not v.get("Date"):
+            continue
+        l = {"Date": _date_iso(v["Date"]), "Début": _heure(v.get("Début")), "Fin": _heure(v.get("Fin")),
+             "Usager": "" if v.get("Usager") == "(sans session)" else str(v.get("Usager") or ""),
+             "Machine": str(v.get("Machine") or ""), "Fichier": str(v.get("Fichier") or ""),
+             "Temps laser (min)": _min_texte(v.get("Temps laser (min)")), "Temps laser": str(v.get("Temps laser") or ""),
+             "dont pauses (min)": _min_texte(v.get("dont pauses (min)")),
+             "Durée estimée (min)": _min_texte(v.get("Durée estimée (min)")), "Statut": str(v.get("Statut") or ""),
+             "Session": str(v.get("Session") or ""), "Poste": str(v.get("Poste") or "")}
+        l["secondes"] = round(chrono.lire_minutes(l["Temps laser (min)"]) * 60)
+        res.append(l)
+    return res
+
+
+def classeur(lignes, maintenant=None, dossier=True):
     """Classeur .xlsx des temps de découpe (toutes les lignes de tous les postes)."""
     sessions = chrono.sessions(lignes)
     maintenant = maintenant or time.strftime("%d/%m/%Y à %H:%M")
@@ -159,13 +211,13 @@ def classeur(lignes, maintenant=None):
                            s["travaux"], chrono.hms(s["secondes"]), chrono.hms(s["pauses"]), s["minutes"], s["poste"]])
 
     t_travaux = [["Date", "Début", "Fin", "Usager", "Machine", "Fichier", "Temps laser", "Temps laser (min)",
-                  "dont pauses (min)", "Durée estimée (min)", "Statut", "Poste"]]
+                  "dont pauses (min)", "Durée estimée (min)", "Statut", "Poste", "Session"]]
     for l in reversed(lignes):
         t_travaux.append([_date_fr(l.get("Date")), l.get("Début", ""), l.get("Fin", ""), l.get("Usager") or "(sans session)",
                           l.get("Machine", ""), l.get("Fichier", ""), l.get("Temps laser", ""),
                           round(l["secondes"] / 60, 2), chrono.lire_minutes(l.get("dont pauses (min)")),
                           chrono.lire_minutes(l.get("Durée estimée (min)")) or "", l.get("Statut", ""),
-                          l.get("Poste", "")])
+                          l.get("Poste", ""), l.get("Session", "")])
 
     lire = [["Temps de découpe laser — Boc@l Laser"], [f"Mis à jour automatiquement le {maintenant}."], [],
             ["Temps laser : du début du travail sur la machine à sa fin, pauses comprises. L'attente avant "
@@ -174,11 +226,12 @@ def classeur(lignes, maintenant=None):
              "est arrondi seul)."],
             ["Une session est le passage d'un usager au fablab, ouverte dans Boc@l Laser."], [],
             ["Ce classeur est réécrit à chaque travail terminé : pour l'annoter, faites-en une copie."],
-            ["Les journaux de chaque poste sont dans le dossier « journaux »."]]
+            ["Les journaux de chaque poste sont dans le dossier « journaux »." if dossier else
+             "Chaque poste y remplace ses propres lignes par son journal : ne modifiez pas la feuille « Travaux »."]]
     return tableur.classeur([
         {"nom": "Par mois", "lignes": par_mois, "largeurs": [14, 28, 10, 10, 13, 17], "totaux": totaux},
         {"nom": "Sessions", "lignes": t_sessions, "largeurs": [12, 28, 8, 8, 26, 9, 12, 12, 17, 16]},
-        {"nom": "Travaux", "lignes": t_travaux, "largeurs": [12, 10, 10, 26, 15, 30, 12, 16, 16, 18, 22, 16]},
+        {"nom": "Travaux", "lignes": t_travaux, "largeurs": [12, 10, 10, 26, 15, 30, 12, 16, 16, 18, 22, 16, 20]},
         {"nom": "À lire", "lignes": lire, "largeurs": [110], "entete": False, "totaux": [0], "texte_long": True},
     ])
 
@@ -219,6 +272,20 @@ class Nuage:
         with self.verrou:
             try:
                 dav = Dav(lien, mdp)
+                dav._trouver_racine()
+                if dav.est_fichier:
+                    # Lien vers le classeur : lignes des autres postes + journal de ce poste
+                    try:
+                        autres = [l for l in lignes_du_classeur(dav.lire(None)) if l.get("Poste") != chrono.POSTE]
+                    except urllib.error.HTTPError:
+                        autres = []
+                    lignes = sorted(autres + self.journal.lignes(tous_postes=False),
+                                    key=lambda l: (l.get("Date", ""), l.get("Début", "")))
+                    dav.ecrire(None, classeur(lignes, dossier=False),
+                               "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                    self.etat = {"actif": True, "ok": True, "quand": time.strftime("%d/%m/%Y %H:%M"),
+                                 "probleme": None, "travaux": len(lignes)}
+                    return self.etat
                 dav.creer_dossier(DOSSIER_JOURNAUX)
                 local = self.journal.fichier()
                 nom_local = f"temps-laser-{chrono.POSTE}.csv"

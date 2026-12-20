@@ -83,6 +83,36 @@ def _reglages_nuage():
     return r.get("nuageLien") or "", r.get("nuageMdp") or ""
 
 
+# Profils de lieu (profils/*.json, à côté du programme) : réglages des machines, lien
+# Nextcloud, fichiers de configuration, proposés au premier lancement. Ils ne sont pas
+# publiés (lien et clés propres au lieu) : ajoutés seulement aux versions du lieu.
+DOSSIER_PROFILS = os.path.join(ICI, "profils")
+FICHIERS_PROFIL = {"octoprint.json", "camera-robotseed.json", "camera-p2.json", "materiaux.json"}
+
+
+def profils():
+    try:
+        noms = sorted(n for n in os.listdir(DOSSIER_PROFILS) if n.endswith(".json"))
+    except OSError:
+        return []
+    return [{"fichier": n, "nom": lire_json(os.path.join(DOSSIER_PROFILS, n), {}).get("nom") or n[:-5]} for n in noms]
+
+
+def appliquer_profil(fichier):
+    if fichier not in {p["fichier"] for p in profils()}:
+        raise ValueError("Profil introuvable.")
+    p = lire_json(os.path.join(DOSSIER_PROFILS, fichier), {})
+    ecrire_json(FICHIER_REGLAGES, {**lire_json(FICHIER_REGLAGES, {}), **(p.get("reglages") or {}), "profil": p.get("nom")})
+    for nom, contenu in (p.get("fichiers") or {}).items():
+        if nom in FICHIERS_PROFIL:
+            chemin = os.path.join(DOSSIER_CONFIG, nom)
+            ecrire_json(chemin, contenu)
+            if nom == "octoprint.json" and not WINDOWS:
+                os.chmod(chemin, 0o600)   # clés d'API
+    NUAGE.demander()
+    return p.get("nom")
+
+
 # Envoi des temps vers un dossier Nextcloud partagé par lien (voir nuage.py)
 NUAGE = nuage.Nuage(_reglages_nuage, JOURNAL)
 JOURNAL.apres_ligne = NUAGE.demander
@@ -637,12 +667,16 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 perso = lire_json(FICHIER_MATERIAUX, {"materiaux": []}).get("materiaux", [])
                 return self._envoyer(200, {"materiaux": perso + materiaux_xtool()})
             if chemin == "/api/reglages":
+                premiere = not os.path.exists(FICHIER_REGLAGES)
                 if d:
                     avant = _reglages_nuage()
                     ecrire_json(FICHIER_REGLAGES, d)
                     if _reglages_nuage() != avant:
                         NUAGE.demander()
-                return self._envoyer(200, {**lire_json(FICHIER_REGLAGES, {}), "_fenetre": FENETRE is not None})
+                return self._envoyer(200, {**lire_json(FICHIER_REGLAGES, {}), "_fenetre": FENETRE is not None,
+                                           "_premiere": premiere and not d, "_profils": profils()})
+            if chemin == "/api/profil":
+                return self._envoyer(200, {"nom": appliquer_profil(d.get("fichier"))})
             if chemin == "/api/polices":
                 return self._envoyer(200, {"polices": polices()})
             if chemin == "/api/secours":

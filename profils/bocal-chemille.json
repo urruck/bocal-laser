@@ -1,0 +1,66 @@
+{
+ "nom": "Boc@l Chemillé",
+ "reglages": {
+  "ip": "192.168.1.242",
+  "machine": "RS",
+  "laser": "bleu",
+  "support": "plan",
+  "focale": 22,
+  "focaleRS": 0,
+  "couleurs": {},
+  "pointMesure": {
+   "mode": "fixe",
+   "x": 260,
+   "y": 118,
+   "avantEnvoi": false
+  },
+  "grille": true,
+  "nuageLien": "https://cloud.csc49.fr/index.php/s/28syArLNtXtipcM",
+  "nuageMdp": "N@1p0rt349120!"
+ },
+ "fichiers": {
+  "camera-robotseed.json": {
+   "image": [
+    [
+     1,
+     277
+    ],
+    [
+     88,
+     121
+    ],
+    [
+     306,
+     121
+    ],
+    [
+     353,
+     259
+    ]
+   ],
+   "plateau": [
+    [
+     150,
+     150
+    ],
+    [
+     450,
+     150
+    ],
+    [
+     450,
+     450
+    ],
+    [
+     150,
+     450
+    ]
+   ],
+   "taille_image": [
+    640,
+    480
+   ],
+   "date": "2026-12-17 18:10"
+  }
+ }
+}

@@ -20,10 +20,10 @@ Quatre fichiers, construits depuis Linux :
 
 | Version | Fichier | Construction |
 |---|---|---|
-| Linux (Debian, Ubuntu, Zorin, Mint) | `dist/bocal-laser_0.4.0_all.deb` | `bash construire_deb.sh` |
-| Linux (autres distributions) | `dist/bocal-laser-0.4.0-linux.tar.gz` | même commande |
-| Windows 10 et 11 (64 bits), installateur | `dist/BocalLaser-0.4.0-setup.exe` | `bash construire_setup.sh` |
-| Windows 10 et 11 (64 bits), portable | `dist/BocalLaser-0.4.0-windows.zip` | `bash construire_windows.sh` |
+| Linux (Debian, Ubuntu, Zorin, Mint) | `dist/bocal-laser_0.4.1_all.deb` | `bash construire_deb.sh` |
+| Linux (autres distributions) | `dist/bocal-laser-0.4.1-linux.tar.gz` | même commande |
+| Windows 10 et 11 (64 bits), installateur | `dist/BocalLaser-0.4.1-setup.exe` | `bash construire_setup.sh` |
+| Windows 10 et 11 (64 bits), portable | `dist/BocalLaser-0.4.1-windows.zip` | `bash construire_windows.sh` |
 
 ### Linux
 
@@ -32,7 +32,7 @@ Debian 13 et distributions proches) :
 
 ```
 bash construire_deb.sh
-sudo apt install ./dist/bocal-laser_0.4.0_all.deb
+sudo apt install ./dist/bocal-laser_0.4.1_all.deb
 ```
 
 `apt` installe aussi les dépendances manquantes. Pour désinstaller :
@@ -58,7 +58,7 @@ dans le dossier obtenu.
 
 ### Windows
 
-**Le plus simple : l'installateur** `BocalLaser-0.4.0-setup.exe`. Double-cliquer
+**Le plus simple : l'installateur** `BocalLaser-0.4.1-setup.exe`. Double-cliquer
 dessus et suivre les étapes. Il installe Boc@l Laser pour le compte courant,
 sans droits administrateur, dans `%LOCALAPPDATA%\Programs\BocalLaser`, avec
 un raccourci dans le menu Démarrer et un sur le Bureau. On le désinstalle
@@ -90,6 +90,19 @@ Il faut `curl`, `unzip`, `zip` et ImageMagick (`convert`, pour l'icône).
 (`installateur.nsi`). Il prend `makensis` s'il est installé ; sinon, il
 télécharge les paquets Ubuntu `nsis` et les décompresse dans `~/.cache/nsis`,
 sans `sudo`.
+
+### Premier lancement : réglages du lieu
+
+Au premier lancement, Boc@l Laser demande où il est utilisé. **Boc@l
+Chemillé** règle d'un coup la Robotseed (adresse 192.168.1.242, recalage de
+la caméra, hauteur focale), le point de mesure de la P2 et l'envoi des temps
+au tableur Nextcloud du Boc@l. *Autre lieu* part de réglages vierges. On
+peut y revenir par *Fichier › Réglages du lieu…*.
+
+Les profils sont les fichiers `profils/*.json` (réglages, lien Nextcloud et
+fichiers de configuration comme `camera-robotseed.json`). La clé d'accès
+OctoPrint n'y est pas : chaque poste la demande au premier envoi vers la
+Robotseed.
 
 ## Ce qu'on retrouve de xTool Studio
 
@@ -301,6 +314,9 @@ arrondi à la minute entamée.
 - **Minutes comptées** : le temps de laser d'une session est arrondi à la
   minute entamée (27 s → 1 min, 14 min 41 s → 15 min). Un travail hors
   session est arrondi seul.
+- **Prénom seulement** : pour limiter les données personnelles (RGPD), on
+  ne note que le prénom de l'usager (le premier mot saisi), avec une
+  initiale en cas d'homonymes : « Marie D. ».
 - **Sessions** : la pastille ⏱ en haut de la fenêtre indique l'usager en
   cours, son temps de laser et ses minutes comptées. Au premier envoi, si
   aucune session n'est ouverte, le logiciel demande *Qui utilise la
@@ -308,15 +324,17 @@ arrondi à la minute entamée.
 - **Historique** (*Fichier › Historique des temps de découpe*) : sessions,
   temps et minutes comptées par usager et par mois, détail des travaux,
   export CSV du mois.
-- **Tableur sur Nextcloud** : dans Nextcloud, partagez un dossier par lien
-  en cochant *Autoriser la modification* (un mot de passe est conseillé :
-  le tableur contient des noms), puis collez le lien dans *Historique ›
-  Réglages*. Après chaque travail terminé, chaque poste y dépose son
-  journal (`journaux/temps-laser-<poste>.csv`) et réécrit le classeur
-  **Temps de découpe laser.xlsx** à partir des journaux de tous les postes :
-  feuilles *Par mois* (minutes comptées par usager, total du mois),
-  *Sessions*, *Travaux* et *À lire*. Il s'ouvre dans Nextcloud Office, Excel
-  ou LibreOffice. Aucun compte Nextcloud n'est enregistré sur les postes,
+- **Tableur sur Nextcloud** : dans Nextcloud, partagez par lien un classeur
+  `.xlsx` (ou un dossier) en cochant *Autoriser la modification*, de
+  préférence avec un mot de passe, puis collez le lien dans *Historique ›
+  Réglages*. Après chaque travail terminé, chaque poste relit le classeur,
+  y remplace les lignes de son poste par son journal et le réécrit : feuilles
+  *Par mois* (minutes comptées par usager, total du mois), *Sessions*,
+  *Travaux* et *À lire*. Avec un lien vers un dossier, chaque poste y dépose
+  aussi son journal (`journaux/temps-laser-<poste>.csv`) et le classeur
+  s'appelle **Temps de découpe laser.xlsx**. Il s'ouvre dans Nextcloud
+  Office, Excel ou LibreOffice. Tant qu'il est ouvert dans Nextcloud Office,
+  il est verrouillé : l'envoi attend qu'il soit refermé. Aucun compte Nextcloud n'est enregistré sur les postes,
   seulement le lien (et son mot de passe). Sans réseau, l'envoi est retenté
   toutes les 5 minutes et au lancement suivant. Le classeur étant réécrit à
   chaque travail, faites-en une copie pour l'annoter.
@@ -377,8 +395,9 @@ S'y ajoutent les limites propres à Boc@l Laser :
 |---|---|
 | `bocal_laser.py` | fenêtre GTK/WebKit et serveur local : G-code, envoi, caméra, recherche des machines, fichiers |
 | `chrono.py` | temps de découpe réel : chronomètre des travaux, sessions, journal CSV |
-| `nuage.py` | envoi des temps vers un dossier Nextcloud partagé par lien (WebDAV) |
-| `tableur.py` | écriture du classeur .xlsx, sans dépendance |
+| `nuage.py` | envoi des temps vers Nextcloud par un lien de partage (WebDAV) |
+| `profils/*.json` | réglages d'un lieu, proposés au premier lancement |
+| `tableur.py` | écriture et lecture du classeur .xlsx, sans dépendance |
 | `web/temps.js` | pastille de session, historique et réglages des temps |
 | `smoothie.py` | Robotseed : G-code Smoothieboard (format VisiCut du Boc@l), API OctoPrint, recalage de la caméra |
 | `xtool_common.py`, `xtool_raster.py` | xTool P2 et F1 Ultra : G-code, envoi réseau, caméra de la P2 |

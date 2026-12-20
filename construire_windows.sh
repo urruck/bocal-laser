@@ -5,7 +5,7 @@
 # rien à installer sur le PC Windows (Windows 10 ou 11, 64 bits).
 # Les téléchargements sont gardés dans ~/.cache/bocal-laser-windows.
 set -euo pipefail
-VERSION="${1:-0.4.0}"
+VERSION="${1:-0.4.1}"
 PYTHON="3.12.10"
 PYV="312"
 ICI="$(cd "$(dirname "$0")" && pwd)"
@@ -47,6 +47,8 @@ find "$B/python/Lib/site-packages" -type d -name tests -prune -exec rm -rf {} +
 install -m 644 "$ICI"/{bocal_laser.py,xtool_common.py,xtool_raster.py,xtool_studio.py,smoothie.py,chrono.py,nuage.py,tableur.py,materiaux.json} "$B/programme/"
 install -m 644 "$ICI"/web/* "$B/programme/web/"
 install -m 644 "$ICI/LICENSE" "$B/programme/"
+# Profils de lieu, proposés au premier lancement
+install -d "$B/programme/profils"; install -m 644 "$ICI"/profils/*.json "$B/programme/profils/"
 
 # 4. Icône Windows (.ico) depuis l'icône SVG
 convert -background none -density 384 "$ICI/web/icone.svg" -define icon:auto-resize=256,128,64,48,32,16 "$B/programme/bocal-laser.ico"

@@ -2519,7 +2519,7 @@ const ACTIONS = {
   grille: () => { etat.grille = !etat.grille; majPlateau(); sauverReglages(); },
   theme: () => { etat.theme = etat.theme === "sombre" ? "clair" : "sombre"; appliquerTheme(); sauverReglages(); },
   connecter: ouvrirConnexion, camera: rafraichirCamera, mesurer: mesurerEpaisseur,
-  session: () => ouvrirSession(), temps: () => ouvrirHistorique(),
+  session: () => ouvrirSession(), temps: () => ouvrirHistorique(), profil: () => choisirProfil(etat.profils, false),
   origine: priseOrigine, suivi: () => ouvrirSuivi(), "calibrer-camera": () => calibrerCamera(),
   "fond-visible": () => { etat.camera.visible = !etat.camera.visible; majPlateau(); },
   demarrer: () => demarrer(false), cadrer, "sauver-materiau": sauverMateriau,
@@ -2713,6 +2713,9 @@ async function init() {
     etat.derniereIp = r.derniereIp || "";
     etat.appareil.ip = r.ip || "";
     etat.avecFenetre = r._fenetre !== false;
+    etat.profils = r._profils || [];
+    $("#menu-profil").hidden = !etat.profils.length;
+    if (r._premiere && etat.profils.length) premiereFois = true;
   } catch (_) { /* réglages par défaut */ }
   try { const p = await api("polices"); if (p.polices?.length) etat.polices = p.polices; } catch (_) { /* polices génériques */ }
   appliquerTheme();
@@ -2726,8 +2729,28 @@ async function init() {
   sondage = setInterval(sonderEtat, 4000);
   setInterval(secours, 20000);
   window.addEventListener("beforeunload", secours);
-  proposerSecours();
+  if (premiereFois) choisirProfil(etat.profils, true); else proposerSecours();
   window.addEventListener("resize", () => majRegles());
+}
+
+// Premier lancement : choisir le lieu (réglages des machines, tableur Nextcloud…), voir profils/ côté serveur
+let premiereFois = false;
+function choisirProfil(liste, premiere) {
+  const appliquer = async (p) => {
+    try {
+      await api("profil", { fichier: p.fichier });
+      location.reload();
+    } catch (e) { toast(e.message, "erreur"); }
+  };
+  modale({
+    titre: premiere ? "Bienvenue dans Boc@l Laser" : "Réglages du lieu",
+    corps: `<p>${premiere ? "Où utilisez-vous Boc@l Laser ? " : ""}Les réglages du lieu préparent les machines (adresses, caméra, réglages) et l'envoi des temps de découpe au tableur du lieu.</p>` +
+      (premiere ? "" : `<p class="aide-temps">Les réglages actuels des machines et du tableur seront remplacés.</p>`),
+    boutons: [
+      { texte: premiere ? "Autre lieu (réglages vierges)" : "Annuler", action: () => { fermerModale(); if (premiere) sauverReglages(); } },
+      ...liste.map((p) => ({ texte: p.nom, genre: "primaire", icone: "maison", action: () => appliquer(p) })),
+    ],
+  });
 }
 
 init();

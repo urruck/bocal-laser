@@ -78,12 +78,13 @@ async function usagersRecents() {
 }
 
 function champUsager(noms, valeur = "") {
-  return `<div class="ligne-champ"><label for="usager">Nom de l'usager</label><input id="usager" class="champ-usager" list="usagers-recents" autocomplete="off" value="${esc(valeur)}" placeholder="Prénom Nom"></div>` +
+  return `<div class="ligne-champ"><label for="usager">Prénom de l'usager</label><input id="usager" class="champ-usager" list="usagers-recents" autocomplete="off" maxlength="40" value="${esc(valeur)}" placeholder="Prénom"></div>` +
+    `<p class="aide-temps">Le prénom seul suffit (pas de nom de famille) ; en cas de doublon, ajoutez une initiale : « Marie D. ».</p>` +
     `<datalist id="usagers-recents">${noms.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>`;
 }
 
 async function commencerSession(nom) {
-  if (!nom.trim()) { toast("Indiquez le nom de l'usager.", "erreur"); return false; }
+  if (!nom.trim()) { toast("Indiquez le prénom de l'usager.", "erreur"); return false; }
   await majSession(await api("session", { action: "ouvrir", usager: nom }));
   toast(`Session de ${temps.session.usager} commencée`, "ok");
   return true;
@@ -215,8 +216,8 @@ function reglagesTemps() {
   const m = modale({
     titre: "Réglages des temps de découpe",
     corps: `<h3 class="titre-temps">Tableur sur Nextcloud</h3>` +
-      `<p class="aide-temps">Dans Nextcloud, partagez un dossier par lien en autorisant la modification, puis collez le lien ici. ` +
-      `Après chaque travail, le classeur « Temps de découpe laser.xlsx » y est mis à jour (par mois et par usager, sessions, travaux), avec les temps de tous les postes.</p>` +
+      `<p class="aide-temps">Dans Nextcloud, partagez par lien un classeur .xlsx (ou un dossier) en autorisant la modification, puis collez le lien ici. ` +
+      `Après chaque travail, le classeur est mis à jour (par mois et par usager, sessions, travaux), avec les temps de tous les postes.</p>` +
       `<div class="ligne-champ"><label for="nuage-lien">Lien de partage</label><input id="nuage-lien" value="${esc(etat.nuageLien || "")}" placeholder="https://cloud.exemple.fr/s/AbCdEf123" spellcheck="false"></div>` +
       `<div class="ligne-champ"><label for="nuage-mdp">Mot de passe du lien</label><input id="nuage-mdp" type="password" value="${esc(etat.nuageMdp || "")}" placeholder="Facultatif" autocomplete="off"></div>` +
       `<div id="nuage-etat"></div>` +
