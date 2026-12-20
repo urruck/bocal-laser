@@ -398,3 +398,37 @@ input[type="range"] { width: 100%; accent-color: var(--accent); height: 18px; ma
 .ligne-point.inactif { opacity: .4; pointer-events: none; }
 #surcouche .point-mesure { fill: none; stroke: #ff9500; stroke-width: 1.5; vector-effect: non-scaling-stroke; pointer-events: all; }
 #zone.choix-point, #zone.choix-point * { cursor: crosshair !important; }
+
+/* --- Temps de découpe : session de l'usager, historique (temps.js) --- */
+.puce-session {
+  display: flex; align-items: center; gap: 9px; padding: 5px 14px 5px 11px; border-radius: 22px; margin-right: 8px;
+  border: 1px dashed var(--bord-fort); background: none; min-width: 170px; max-width: 260px; text-align: left; color: var(--texte-3);
+}
+.puce-session:hover { background: var(--survol); }
+.puce-session .puce-texte b { color: var(--texte-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.puce-session.active { border-style: solid; border-color: var(--bord); background: var(--panneau-2); color: var(--accent); }
+.puce-session.active .puce-texte b { color: var(--texte); }
+.puce-session.en-marche { border-color: var(--attention); color: var(--attention); }
+.puce-session.en-marche .ic { animation: battement 1.2s ease-in-out infinite; }
+@keyframes battement { 50% { opacity: .35; } }
+.stat.total { background: var(--accent-doux); }
+.stat.total b { color: var(--accent); }
+.titre-temps { font-size: 13px; margin: 18px 0 8px; color: var(--texte-2); }
+.aide-temps { color: var(--texte-3); font-size: 12px; margin: 10px 0 0; }
+.vide-temps { color: var(--texte-3); margin: 6px 0; }
+.gros-temps { font-size: 18px; margin: 0; }
+.ligne-temps { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.ligne-temps label { display: flex; align-items: center; gap: 8px; color: var(--texte-2); }
+.ligne-temps small { color: var(--texte-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.table-temps { max-height: 300px; overflow: auto; border: 1px solid var(--bord); border-radius: 9px; }
+.table-temps.court { max-height: 220px; }
+.table-temps table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.table-temps th { position: sticky; top: 0; background: var(--panneau-2); text-align: left; font-weight: 600; color: var(--texte-2); padding: 7px 10px; }
+.table-temps td { padding: 6px 10px; border-top: 1px solid var(--bord); }
+.table-temps .nb { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.table-temps tr.total td { font-weight: 700; background: var(--panneau-2); }
+.modale .ligne-champ:has(#nuage-lien), .modale .ligne-champ:has(#nuage-mdp) { grid-template-columns: 150px minmax(0, 1fr); margin-bottom: 8px; }
+#nuage-etat .note { margin: 4px 0 6px; }
+.modale .ligne-champ:has(.champ-usager) { grid-template-columns: 130px minmax(0, 1fr); margin-top: 12px; }
+.champ-usager { width: 100%; }
+.modale .champ-ip:has(#dossier-journal) input { flex: 1; min-width: 0; }

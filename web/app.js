@@ -60,6 +60,10 @@ const etat = {
   theme: "clair",
   polices: ["Sans", "Serif", "Monospace"],
   avecFenetre: true,
+  // Derniers paramètres utilisés, par machine, matériau et type de traitement : repris à l'import suivant
+  derniers: {},
+  // Temps de découpe : dossier du journal, lien de partage Nextcloud (voir temps.js et nuage.py)
+  dossierJournal: "", nuageLien: "", nuageMdp: "",
 };
 let compteur = 1;
 const noeuds = new Map();
@@ -165,9 +169,25 @@ function paramsPour(type, estImage) {
     for (const k of ["puissance", "vitesse", "passes", "air", "mode", "puissance_min"]) if (r[k] !== undefined) p[k] = r[k];
     if (r.resolution) p.lpcm = Math.round(r.resolution * 100) / 10;
   }
+  const dernier = etat.derniers[cleDerniers(type, estImage)];
+  if (dernier) for (const k of CLES_PARAMS) if (dernier[k] !== undefined) p[k] = dernier[k];
   const m = MACHINES[etat.machine];
   p.vitesse = Math.min(p.vitesse, type === "graver" ? m.vmaxGraver : m.vmax);
   return p;
+}
+
+// Derniers paramètres : un jeu par machine, matériau et type (couper, marquage, gravure, image)
+const CLES_PARAMS = ["puissance", "vitesse", "passes", "air", "lpcm", "mode", "puissance_min"];
+const cleDerniers = (type, estImage) => `${etat.machine}|${etat.materiau || ""}|${type === "graver" && estImage ? "image" : type}`;
+function retenirParams(objets) {
+  for (const o of objets) {
+    if (!o.proc) continue;
+    if (o.couleur) retenirCouleur(o.couleur, o.proc);
+    if (o.proc.ignorer) continue;
+    const r = {};
+    for (const k of CLES_PARAMS) if (o.proc[k] !== undefined) r[k] = o.proc[k];
+    etat.derniers[cleDerniers(o.proc.type, o.genre === "image")] = r;
+  }
 }
 
 function typeParDefaut(genre) { return genre === "image" || genre === "texte" ? "graver" : "contour"; }
@@ -715,7 +735,7 @@ let memoParams = false;
 function modifierParams(changes, final = true) {
   if (!memoParams) { memoriser(); memoParams = true; }
   for (const o of selection()) Object.assign(o.proc, changes);
-  if (final) memoParams = false;
+  if (final) { memoParams = false; retenirParams(selection()); sauverReglages(); }
   majScene();
   majParams();
   majListe();
@@ -1693,6 +1713,7 @@ async function demarrer(exporterSeulement = false) {
   }
   btn.disabled = false;
   if (exporterSeulement) return exporterGcode(prepa);
+  if (etat.appareil.connecte && !temps.session && !(await demanderSession())) return;
   const m = MACHINES[etat.machine];
   const z = resume.zone;
   const connecte = etat.appareil.connecte;
@@ -1744,6 +1765,9 @@ async function envoyer(prepa, bouton) {
     }
     bouton.innerHTML = '<span class="rond-charge"></span>Envoi du fichier…';
     const r = await api("envoyer", { ...prepa.travail, ip: etat.appareil.ip, nom: etat.projet.nom });
+    retenirParams(etat.objets.filter((o) => o.visible !== false));
+    sauverReglages();
+    setTimeout(sonderEtat, 500);
     if (estRS()) { pretADemarrer(r); return; }
     modale({
       titre: "Fichier envoyé",
@@ -1764,6 +1788,8 @@ async function exporterGcode(prepa) {
     if (!prepa) prepa = await construireTravail();
     const r = await api("exporter", { ...prepa.travail, nom: etat.projet.nom });
     if (r.annule) return;
+    retenirParams(etat.objets.filter((o) => o.visible !== false));
+    sauverReglages();
     fermerModale();
     toast(`G-code enregistré : ${r.chemin}`, "ok", 6000);
   } catch (e) { toast(e.message, "erreur", 7000); }
@@ -1929,7 +1955,8 @@ async function sonderEtat() {
   const a = etat.appareil;
   if (!a.ip) return;
   try {
-    const r = await api("etat", { ip: a.ip, machine: etat.machine });
+    const r = await api("etat", { ip: a.ip, machine: etat.machine, termines: temps.dernierTermine });
+    suivreChrono(r);
     a.connecte = !!r.mode;
     a.mode = r.mode;
     a.progression = r.progression;
@@ -2465,10 +2492,12 @@ function sauverMateriau() {
 // --- Réglages persistants -----------------------------------------------------------
 
 function sauverReglages() {
-  api("reglages", {
+  return api("reglages", {
     ip: etat.appareil.ip, derniereIp: etat.derniereIp || "", machine: etat.machine, theme: etat.theme, grille: etat.grille,
     ratio: etat.ratio !== false, cadrage: etat.cadrage || null, laser: etat.laser,
     support: etat.support, focale: etat.focale, focaleRS: etat.focaleRS, couleurs: etat.couleurs || {}, pointMesure: etat.pointMesure,
+    materiau: etat.materiau, epaisseur: etat.epaisseur, derniers: etat.derniers,
+    dossierJournal: etat.dossierJournal, nuageLien: etat.nuageLien, nuageMdp: etat.nuageMdp,
   }).catch(() => {});
 }
 
@@ -2490,6 +2519,7 @@ const ACTIONS = {
   grille: () => { etat.grille = !etat.grille; majPlateau(); sauverReglages(); },
   theme: () => { etat.theme = etat.theme === "sombre" ? "clair" : "sombre"; appliquerTheme(); sauverReglages(); },
   connecter: ouvrirConnexion, camera: rafraichirCamera, mesurer: mesurerEpaisseur,
+  session: () => ouvrirSession(), temps: () => ouvrirHistorique(),
   origine: priseOrigine, suivi: () => ouvrirSuivi(), "calibrer-camera": () => calibrerCamera(),
   "fond-visible": () => { etat.camera.visible = !etat.camera.visible; majPlateau(); },
   demarrer: () => demarrer(false), cadrer, "sauver-materiau": sauverMateriau,
@@ -2554,7 +2584,7 @@ function brancherActions() {
   });
   for (const b of $$(".outil[data-outil]")) b.onclick = () => choisirOutil(b.dataset.outil);
   for (const b of $$("#seg-laser button")) b.onclick = () => { etat.laser = b.dataset.val; majMachine(); marquerModifie(); sauverReglages(); };
-  $("#materiau").addEventListener("change", (e) => { etat.materiau = e.target.value; appliquerMateriau(); });
+  $("#materiau").addEventListener("change", (e) => { etat.materiau = e.target.value; appliquerMateriau(); sauverReglages(); });
   $("#epaisseur").addEventListener("change", (e) => {
     const v = lireNombre(e.target.value);
     const alveole = etat.support === "alveole", max = alveole ? 28 : 20;
@@ -2673,6 +2703,12 @@ async function init() {
     if (Number.isFinite(r.focale)) etat.focale = r.focale;
     if (Number.isFinite(r.focaleRS)) etat.focaleRS = r.focaleRS;
     if (r.couleurs && typeof r.couleurs === "object") etat.couleurs = r.couleurs;
+    if (r.derniers && typeof r.derniers === "object") etat.derniers = r.derniers;
+    if (typeof r.materiau === "string") etat.materiau = r.materiau;
+    if (Number.isFinite(r.epaisseur)) etat.epaisseur = r.epaisseur;
+    if (typeof r.nuageLien === "string") etat.nuageLien = r.nuageLien;
+    if (typeof r.nuageMdp === "string") etat.nuageMdp = r.nuageMdp;
+    if (typeof r.dossierJournal === "string") etat.dossierJournal = r.dossierJournal;
     if (r.pointMesure && Number.isFinite(r.pointMesure.x)) etat.pointMesure = { ...etat.pointMesure, ...r.pointMesure };
     etat.derniereIp = r.derniereIp || "";
     etat.appareil.ip = r.ip || "";
@@ -2686,6 +2722,7 @@ async function init() {
   rafraichir();
   marquerModifie(false);
   if (etat.appareil.ip) sonderEtat();
+  majSession();
   sondage = setInterval(sonderEtat, 4000);
   setInterval(secours, 20000);
   window.addEventListener("beforeunload", secours);

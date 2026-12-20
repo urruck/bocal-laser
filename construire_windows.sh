@@ -5,7 +5,7 @@
 # rien à installer sur le PC Windows (Windows 10 ou 11, 64 bits).
 # Les téléchargements sont gardés dans ~/.cache/bocal-laser-windows.
 set -euo pipefail
-VERSION="${1:-0.3.0}"
+VERSION="${1:-0.4.0}"
 PYTHON="3.12.10"
 PYV="312"
 ICI="$(cd "$(dirname "$0")" && pwd)"
@@ -44,7 +44,7 @@ find "$B/python/Lib/site-packages" -name "*.pyi" -delete
 find "$B/python/Lib/site-packages" -type d -name tests -prune -exec rm -rf {} +
 
 # 3. Programme
-install -m 644 "$ICI"/{bocal_laser.py,xtool_common.py,xtool_raster.py,xtool_studio.py,smoothie.py,materiaux.json} "$B/programme/"
+install -m 644 "$ICI"/{bocal_laser.py,xtool_common.py,xtool_raster.py,xtool_studio.py,smoothie.py,chrono.py,nuage.py,tableur.py,materiaux.json} "$B/programme/"
 install -m 644 "$ICI"/web/* "$B/programme/web/"
 install -m 644 "$ICI/LICENSE" "$B/programme/"
 

@@ -20,10 +20,10 @@ Quatre fichiers, construits depuis Linux :
 
 | Version | Fichier | Construction |
 |---|---|---|
-| Linux (Debian, Ubuntu, Zorin, Mint) | `dist/bocal-laser_0.3.0_all.deb` | `bash construire_deb.sh` |
-| Linux (autres distributions) | `dist/bocal-laser-0.3.0-linux.tar.gz` | même commande |
-| Windows 10 et 11 (64 bits), installateur | `dist/BocalLaser-0.3.0-setup.exe` | `bash construire_setup.sh` |
-| Windows 10 et 11 (64 bits), portable | `dist/BocalLaser-0.3.0-windows.zip` | `bash construire_windows.sh` |
+| Linux (Debian, Ubuntu, Zorin, Mint) | `dist/bocal-laser_0.4.0_all.deb` | `bash construire_deb.sh` |
+| Linux (autres distributions) | `dist/bocal-laser-0.4.0-linux.tar.gz` | même commande |
+| Windows 10 et 11 (64 bits), installateur | `dist/BocalLaser-0.4.0-setup.exe` | `bash construire_setup.sh` |
+| Windows 10 et 11 (64 bits), portable | `dist/BocalLaser-0.4.0-windows.zip` | `bash construire_windows.sh` |
 
 ### Linux
 
@@ -32,7 +32,7 @@ Debian 13 et distributions proches) :
 
 ```
 bash construire_deb.sh
-sudo apt install ./dist/bocal-laser_0.3.0_all.deb
+sudo apt install ./dist/bocal-laser_0.4.0_all.deb
 ```
 
 `apt` installe aussi les dépendances manquantes. Pour désinstaller :
@@ -58,7 +58,7 @@ dans le dossier obtenu.
 
 ### Windows
 
-**Le plus simple : l'installateur** `BocalLaser-0.3.0-setup.exe`. Double-cliquer
+**Le plus simple : l'installateur** `BocalLaser-0.4.0-setup.exe`. Double-cliquer
 dessus et suivre les étapes. Il installe Boc@l Laser pour le compte courant,
 sans droits administrateur, dans `%LOCALAPPDATA%\Programs\BocalLaser`, avec
 un raccourci dans le menu Démarrer et un sur le Bureau. On le désinstalle
@@ -287,6 +287,58 @@ Les textes à marquer ou à couper doivent d'abord être convertis avec
 **Convertir en chemin**. Cette fonction appelle Inkscape, en version
 classique ou Flatpak.
 
+## Temps de découpe
+
+Boc@l Laser mesure le **temps réel d'usage** de chaque découpe ou gravure,
+arrondi à la minute entamée.
+
+- **Ce qui est compté** : après chaque envoi, le logiciel interroge la
+  machine toutes les 1,5 s. Le temps compte du lancement du travail sur la
+  machine (mode *P_WORKING* d'une xTool, état *Printing* d'OctoPrint pour la
+  Robotseed) jusqu'à sa fin, **pauses comprises** : elles sont notées à part
+  (*dont pauses*). L'attente du bouton de la machine n'est pas comptée. Un
+  travail envoyé mais jamais lancé (45 min) n'est pas noté.
+- **Minutes comptées** : le temps de laser d'une session est arrondi à la
+  minute entamée (27 s → 1 min, 14 min 41 s → 15 min). Un travail hors
+  session est arrondi seul.
+- **Sessions** : la pastille ⏱ en haut de la fenêtre indique l'usager en
+  cours, son temps de laser et ses minutes comptées. Au premier envoi, si
+  aucune session n'est ouverte, le logiciel demande *Qui utilise la
+  laser ?*. **Terminer la session** affiche les minutes comptées.
+- **Historique** (*Fichier › Historique des temps de découpe*) : sessions,
+  temps et minutes comptées par usager et par mois, détail des travaux,
+  export CSV du mois.
+- **Tableur sur Nextcloud** : dans Nextcloud, partagez un dossier par lien
+  en cochant *Autoriser la modification* (un mot de passe est conseillé :
+  le tableur contient des noms), puis collez le lien dans *Historique ›
+  Réglages*. Après chaque travail terminé, chaque poste y dépose son
+  journal (`journaux/temps-laser-<poste>.csv`) et réécrit le classeur
+  **Temps de découpe laser.xlsx** à partir des journaux de tous les postes :
+  feuilles *Par mois* (minutes comptées par usager, total du mois),
+  *Sessions*, *Travaux* et *À lire*. Il s'ouvre dans Nextcloud Office, Excel
+  ou LibreOffice. Aucun compte Nextcloud n'est enregistré sur les postes,
+  seulement le lien (et son mot de passe). Sans réseau, l'envoi est retenté
+  toutes les 5 minutes et au lancement suivant. Le classeur étant réécrit à
+  chaque travail, faites-en une copie pour l'annoter.
+- **Journal local** : un fichier `temps-laser-<poste>.csv` par ordinateur,
+  qui s'ouvre dans Excel ou LibreOffice (séparateur `;`). Il fait foi si
+  Nextcloud est injoignable. Son dossier se règle aussi dans *Réglages*.
+- Laissez Boc@l Laser ouvert pendant la découpe. S'il est fermé pendant un
+  travail, le suivi reprend au lancement suivant. Le temps écoulé entre-temps
+  est compté si la machine travaille encore, et la ligne du journal porte la
+  mention *(logiciel fermé pendant le travail)*.
+- Un travail lancé depuis un autre logiciel (xTool Studio, l'interface
+  d'OctoPrint) n'est pas compté.
+
+## Paramètres retenus d'un travail à l'autre
+
+Les paramètres utilisés sont retenus pour chaque machine, chaque matériau et
+chaque traitement (couper, marquage, graver, image) : puissance, vitesse,
+passes, air, résolution. Un objet importé ou dessiné ensuite reprend ces
+paramètres, et non plus les valeurs par défaut. Ils sont retenus dès qu'on
+les modifie et à chaque envoi ou export. Ils sont gardés après la fermeture
+du logiciel, comme le dernier matériau et l'épaisseur choisis.
+
 ## Limites
 
 Machines xTool (voir aussi le README de l'extension Inkscape) :
@@ -297,6 +349,10 @@ Machines xTool (voir aussi le README de l'extension Inkscape) :
 - le **convoyeur d'alimentation** n'est pas encore pris en charge (voir
   `PROTOCOLE.md` dans le dépôt de l'extension) ;
 - le mode **Panneau alvéolé** n'a pas encore été testé sur la machine.
+
+Temps de découpe : les états *P_WORKING* et *P_PAUSE* des xTool restent à
+vérifier sur la P2 et la F1 Ultra. Le chronomètre a été testé contre un
+OctoPrint simulé et avec des états de xTool simulés.
 
 Robotseed : prise en charge écrite le 10/12/2026 d'après VisiCut et testée
 seulement contre un OctoPrint simulé ; à valider sur la machine (taille du
@@ -320,6 +376,10 @@ S'y ajoutent les limites propres à Boc@l Laser :
 | Fichier | Rôle |
 |---|---|
 | `bocal_laser.py` | fenêtre GTK/WebKit et serveur local : G-code, envoi, caméra, recherche des machines, fichiers |
+| `chrono.py` | temps de découpe réel : chronomètre des travaux, sessions, journal CSV |
+| `nuage.py` | envoi des temps vers un dossier Nextcloud partagé par lien (WebDAV) |
+| `tableur.py` | écriture du classeur .xlsx, sans dépendance |
+| `web/temps.js` | pastille de session, historique et réglages des temps |
 | `smoothie.py` | Robotseed : G-code Smoothieboard (format VisiCut du Boc@l), API OctoPrint, recalage de la caméra |
 | `xtool_common.py`, `xtool_raster.py` | xTool P2 et F1 Ultra : G-code, envoi réseau, caméra de la P2 |
 | `materiaux.json` | réglages par matériau et par machine |

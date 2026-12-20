@@ -35,6 +35,8 @@ ICI = os.path.dirname(os.path.realpath(__file__))
 RACINE = ICI
 sys.path.insert(0, RACINE)
 
+import chrono  # noqa: E402
+import nuage  # noqa: E402
 import smoothie as sm  # noqa: E402
 import xtool_common as xc  # noqa: E402
 import xtool_studio  # noqa: E402
@@ -58,6 +60,32 @@ FICHIER_SECOURS = os.path.join(DOSSIER_CONFIG, "secours.blaser")
 FICHIER_MESURES = os.path.join(DOSSIER_CONFIG, "mesures.log")
 # Recalage de la caméra de la P2 par 4 croix, par adresse de machine
 FICHIER_CAMERA_P2 = os.path.join(DOSSIER_CONFIG, "camera-p2.json")
+NOMS_MACHINES = {"P2": "xTool P2", "F1U": "xTool F1 Ultra", "RS": "Robotseed"}
+
+
+def lire_mode(machine, ip):
+    """Mode de la machine pour le chronomètre (None si elle ne répond pas)."""
+    if machine == "RS":
+        try:
+            mode = sm.OctoPrint(ip).etat().get("mode")
+        except (sm.ErreurOctoPrint, OSError, ValueError):
+            return None
+        return None if mode in (None, "Offline", "Closed") else mode
+    return xc.mode_actuel(ip)
+
+
+# Temps de découpe réel, sessions et journal (voir chrono.py)
+JOURNAL = chrono.Journal(DOSSIER_CONFIG, lambda: lire_json(FICHIER_REGLAGES, {}).get("dossierJournal"), lire_mode)
+
+
+def _reglages_nuage():
+    r = lire_json(FICHIER_REGLAGES, {})
+    return r.get("nuageLien") or "", r.get("nuageMdp") or ""
+
+
+# Envoi des temps vers un dossier Nextcloud partagé par lien (voir nuage.py)
+NUAGE = nuage.Nuage(_reglages_nuage, JOURNAL)
+JOURNAL.apres_ligne = NUAGE.demander
 
 
 def calibration_p2(ip):
@@ -525,6 +553,12 @@ class Gestionnaire(BaseHTTPRequestHandler):
             return self._erreur("JSON invalide")
         self._api(self.path.split("?", 1)[0], donnees)
 
+    @staticmethod
+    def _chrono(d):
+        """Chronomètre en cours sur cette machine et travaux terminés depuis le dernier relevé."""
+        return {"chrono": JOURNAL.info((d.get("ip") or "").strip()),
+                "termines": JOURNAL.nouveaux_termines(int(d.get("termines") or 0))}
+
     def _api_robotseed(self, chemin, d):
         """Requêtes pour la Robotseed (OctoPrint). Renvoie False si la requête
         n'est pas propre à cette machine."""
@@ -545,9 +579,9 @@ class Gestionnaire(BaseHTTPRequestHandler):
             return self._envoyer(200, {"ip": hote, "machine": "RS", "nom": sm.MACHINE["nom"], **op.etat()})
         if chemin == "/api/etat":
             try:
-                return self._envoyer(200, op.etat())
+                return self._envoyer(200, {**op.etat(), **self._chrono(d)})
             except sm.ErreurOctoPrint:
-                return self._envoyer(200, {"mode": None})
+                return self._envoyer(200, {"mode": None, **self._chrono(d)})
         if chemin == "/api/envoyer":
             if d.get("reperes"):
                 gcode = sm.gcode_reperes(d["reperes"])
@@ -559,6 +593,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 nom = "bocal-laser_" + (re.sub(r"[^A-Za-z0-9_-]+", "-", base).strip("-") or "travail") + ".gcode"
             op.verifier_pret()
             op.televerser(nom, gcode)
+            if not d.get("reperes"):    # les croix de recalage de la caméra ne sont pas facturées
+                JOURNAL.demarrer("RS", NOMS_MACHINES["RS"], hote, d.get("nom") or nom, resume.get("duree"))
             return self._envoyer(200, {**resume, "fichier": nom})
         if chemin == "/api/travail":
             op.travail(d["action"])
@@ -602,7 +638,10 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 return self._envoyer(200, {"materiaux": perso + materiaux_xtool()})
             if chemin == "/api/reglages":
                 if d:
+                    avant = _reglages_nuage()
                     ecrire_json(FICHIER_REGLAGES, d)
+                    if _reglages_nuage() != avant:
+                        NUAGE.demander()
                 return self._envoyer(200, {**lire_json(FICHIER_REGLAGES, {}), "_fenetre": FENETRE is not None})
             if chemin == "/api/polices":
                 return self._envoyer(200, {"polices": polices()})
@@ -629,7 +668,41 @@ class Gestionnaire(BaseHTTPRequestHandler):
                     return self._erreur(f"Aucune machine xTool ne répond à l'adresse {ip}.")
                 return self._envoyer(200, {"ip": ip, "mode": mode, **infos_machine(ip)})
             if chemin == "/api/etat":
-                return self._envoyer(200, {"mode": xc.mode_actuel(d["ip"])})
+                return self._envoyer(200, {"mode": xc.mode_actuel(d["ip"]), **self._chrono(d)})
+            if chemin == "/api/session":
+                if d.get("action") == "ouvrir":
+                    JOURNAL.ouvrir_session(d.get("usager"))
+                elif d.get("action") == "fermer":
+                    s = JOURNAL.session()
+                    resume = JOURNAL.resume_session(s)
+                    JOURNAL.fermer_session()
+                    return self._envoyer(200, {**resume, "fermee": True})
+                return self._envoyer(200, JOURNAL.resume_session())
+            if chemin == "/api/journal":
+                return self._envoyer(200, {"lignes": JOURNAL.lignes()[-3000:], "dossier": JOURNAL.dossier(),
+                                           "fichier": JOURNAL.fichier(), "poste": chrono.POSTE})
+            if chemin == "/api/journal_exporter":
+                lignes = [l for l in JOURNAL.lignes() if l.get("Date", "").startswith(d.get("mois") or "")]
+                cible = demander_chemin(f"temps-laser-{d.get('mois') or 'tout'}.csv", "Tableur CSV", "*.csv")
+                if not cible:
+                    return self._envoyer(200, {"annule": True})
+                with open(cible, "w", encoding="utf-8", newline="") as f:
+                    f.write(chrono.exporter_csv(lignes))
+                return self._envoyer(200, {"chemin": cible, "n": len(lignes)})
+            if chemin == "/api/nuage":
+                if d.get("action") == "envoyer":
+                    return self._envoyer(200, NUAGE.synchroniser())
+                if d.get("action") == "ouvrir":
+                    lien = _reglages_nuage()[0]
+                    if lien:
+                        webbrowser.open(lien.strip())
+                return self._envoyer(200, NUAGE.etat)
+            if chemin == "/api/journal_dossier":
+                if d.get("choisir"):
+                    choix = demander_dossier(JOURNAL.dossier())
+                    return self._envoyer(200, {"dossier": choix} if choix else {"annule": True})
+                ouvrir_dossier(JOURNAL.dossier())
+                return self._envoyer(200, {"ok": True})
             if chemin in ("/api/camera", "/api/photo"):
                 ip = d["ip"]
                 xc.verifier_libre(ip)
@@ -673,6 +746,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 ok, rep = xc.envoyer(d["ip"], gcode)
                 if not ok:
                     return self._erreur(f"Réponse inattendue de la machine : {rep[:300]}")
+                machine = d.get("machine", "P2")
+                JOURNAL.demarrer(machine, NOMS_MACHINES.get(machine, machine), d["ip"], d.get("nom"), resume.get("duree"))
                 return self._envoyer(200, resume)
             if chemin == "/api/cadrer":
                 if d.get("machine", "P2") != "P2":
@@ -711,6 +786,50 @@ class Gestionnaire(BaseHTTPRequestHandler):
             return self._erreur("requête inconnue", 404)
         except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError, ArithmeticError) as e:
             return self._erreur(e)
+
+
+def demander_dossier(depart):
+    """Boîte « Choisir un dossier » (GTK ou pywebview). None si annulé ou sans fenêtre."""
+    if FENETRE is None:
+        return None
+    if getattr(FENETRE, "create_file_dialog", None):
+        import webview
+        genre = getattr(getattr(webview, "FileDialog", None), "FOLDER", None) or webview.FOLDER_DIALOG
+        r = FENETRE.create_file_dialog(genre, directory=depart)
+        return (r if isinstance(r, str) else r[0]) if r else None
+    from gi.repository import Gio, GLib, Gtk
+
+    fini = threading.Event()
+    resultat = {}
+
+    def ouvrir():
+        dlg = Gtk.FileDialog(title="Dossier du journal des temps de découpe")
+        if os.path.isdir(depart):
+            dlg.set_initial_folder(Gio.File.new_for_path(depart))
+
+        def fin(dl, res):
+            try:
+                dossier = dl.select_folder_finish(res)
+                resultat["chemin"] = dossier.get_path() if dossier else None
+            except GLib.Error:
+                resultat["chemin"] = None
+            fini.set()
+
+        dlg.select_folder(FENETRE, None, fin)
+        return False
+
+    GLib.idle_add(ouvrir)
+    fini.wait()
+    return resultat.get("chemin")
+
+
+def ouvrir_dossier(chemin):
+    """Ouvre un dossier dans le gestionnaire de fichiers."""
+    os.makedirs(chemin, exist_ok=True)
+    if WINDOWS:
+        os.startfile(chemin)  # noqa: S606
+    else:
+        subprocess.Popen(["xdg-open", chemin], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def demarrer_serveur():
@@ -786,6 +905,8 @@ def migrer_config():
 
 def main():
     migrer_config()
+    JOURNAL.reprendre()
+    NUAGE.demander()   # envoie ce qui n'a pas pu l'être (pas de réseau…)
     serveur, url = demarrer_serveur()
     if "--navigateur" in sys.argv:
         print(f"Boc@l Laser : {url}  (Ctrl+C pour quitter)")

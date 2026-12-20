@@ -24,6 +24,9 @@
           <hr>
           <button data-action="importer"><span>Importer (SVG, image)…</span><kbd>Ctrl I</kbd></button>
           <button data-action="exporter"><span>Exporter le G-code…</span><kbd>Ctrl E</kbd></button>
+          <hr>
+          <button data-action="session"><span>Session de l'usager…</span></button>
+          <button data-action="temps"><span>Historique des temps de découpe…</span></button>
         </div>
       </div>
       <div class="menu" data-menu="edition">
@@ -66,6 +69,10 @@
       <button class="ico" data-action="retablir" data-ic="retablir" title="Rétablir (Ctrl Y)"></button>
     </div>
     <div class="titre-projet"><span id="nom-projet">Sans titre</span><span id="modifie" class="point-modif" hidden></span></div>
+    <button class="puce-session" id="puce-session" data-action="session" title="Session de l'usager : temps de laser à facturer">
+      <span data-ic="chrono" data-ic-taille="18"></span>
+      <span class="puce-texte"><b id="session-nom">Aucune session</b><small id="session-detail">Qui utilise la laser ?</small></span>
+    </button>
     <button class="puce-appareil" id="puce-appareil" data-action="connecter">
       <span class="voyant" id="voyant"></span>
       <span class="puce-texte"><b id="puce-nom">Connecter l'appareil</b><small id="puce-etat">Aucun appareil</small></span>
@@ -254,6 +261,7 @@
 
 <script src="icones.js"></script>
 <script src="geometrie.js"></script>
+<script src="temps.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
