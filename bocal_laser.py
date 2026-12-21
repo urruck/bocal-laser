@@ -102,7 +102,10 @@ def appliquer_profil(fichier):
     if fichier not in {p["fichier"] for p in profils()}:
         raise ValueError("Profil introuvable.")
     p = lire_json(os.path.join(DOSSIER_PROFILS, fichier), {})
-    ecrire_json(FICHIER_REGLAGES, {**lire_json(FICHIER_REGLAGES, {}), **(p.get("reglages") or {}), "profil": p.get("nom")})
+    # Une valeur vide du profil (ex. couleurs: {}) n'efface pas ce que le poste a déjà
+    # réglé : un poste qui choisit son lieu après coup garde ses couleurs, etc.
+    du_profil = {k: v for k, v in (p.get("reglages") or {}).items() if v not in ({}, [], "", None)}
+    ecrire_json(FICHIER_REGLAGES, {**lire_json(FICHIER_REGLAGES, {}), **du_profil, "profil": p.get("nom")})
     for nom, contenu in (p.get("fichiers") or {}).items():
         if nom in FICHIERS_PROFIL:
             chemin = os.path.join(DOSSIER_CONFIG, nom)
@@ -667,9 +670,16 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 perso = lire_json(FICHIER_MATERIAUX, {"materiaux": []}).get("materiaux", [])
                 return self._envoyer(200, {"materiaux": perso + materiaux_xtool()})
             if chemin == "/api/reglages":
-                premiere = not os.path.exists(FICHIER_REGLAGES)
+                actuels = lire_json(FICHIER_REGLAGES, {})
+                # Choix du lieu à proposer : premier lancement, ou poste installé avant les
+                # profils de lieu (0.4.1) qui n'a jamais choisi de lieu ni réglé de tableur.
+                # Sans cela, ce poste gardait ses temps pour lui, sans rien signaler.
+                premiere = (not os.path.exists(FICHIER_REGLAGES)
+                            or ("profil" not in actuels and not actuels.get("nuageLien")))
                 if d:
                     avant = _reglages_nuage()
+                    if "profil" not in d and "profil" in actuels:
+                        d["profil"] = actuels["profil"]   # l'interface ne le renvoie pas toujours
                     ecrire_json(FICHIER_REGLAGES, d)
                     if _reglages_nuage() != avant:
                         NUAGE.demander()

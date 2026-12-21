@@ -2498,6 +2498,7 @@ function sauverReglages() {
     support: etat.support, focale: etat.focale, focaleRS: etat.focaleRS, couleurs: etat.couleurs || {}, pointMesure: etat.pointMesure,
     materiau: etat.materiau, epaisseur: etat.epaisseur, derniers: etat.derniers,
     dossierJournal: etat.dossierJournal, nuageLien: etat.nuageLien, nuageMdp: etat.nuageMdp,
+    profil: etat.profil,   // lieu choisi ("" = autre lieu) ; absent si jamais choisi
   }).catch(() => {});
 }
 
@@ -2709,6 +2710,7 @@ async function init() {
     if (typeof r.nuageLien === "string") etat.nuageLien = r.nuageLien;
     if (typeof r.nuageMdp === "string") etat.nuageMdp = r.nuageMdp;
     if (typeof r.dossierJournal === "string") etat.dossierJournal = r.dossierJournal;
+    if (typeof r.profil === "string") etat.profil = r.profil;
     if (r.pointMesure && Number.isFinite(r.pointMesure.x)) etat.pointMesure = { ...etat.pointMesure, ...r.pointMesure };
     etat.derniereIp = r.derniereIp || "";
     etat.appareil.ip = r.ip || "";
@@ -2747,7 +2749,7 @@ function choisirProfil(liste, premiere) {
     corps: `<p>${premiere ? "Où utilisez-vous Boc@l Laser ? " : ""}Les réglages du lieu préparent les machines (adresses, caméra, réglages) et l'envoi des temps de découpe au tableur du lieu.</p>` +
       (premiere ? "" : `<p class="aide-temps">Les réglages actuels des machines et du tableur seront remplacés.</p>`),
     boutons: [
-      { texte: premiere ? "Autre lieu (réglages vierges)" : "Annuler", action: () => { fermerModale(); if (premiere) sauverReglages(); } },
+      { texte: premiere ? "Autre lieu (réglages vierges)" : "Annuler", action: () => { fermerModale(); if (premiere) { etat.profil = ""; sauverReglages(); } } },
       ...liste.map((p) => ({ texte: p.nom, genre: "primaire", icone: "maison", action: () => appliquer(p) })),
     ],
   });
