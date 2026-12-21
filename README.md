@@ -58,7 +58,7 @@ dans le dossier obtenu.
 
 ### Windows
 
-**Le plus simple : l'installateur** `BocalLaser-0.4.1-setup.exe`. Double-cliquer
+**Le plus simple : l'installateur** `BocalLaser-0.4.2-setup.exe`. Double-cliquer
 dessus et suivre les étapes. Il installe Boc@l Laser pour le compte courant,
 sans droits administrateur, dans `%LOCALAPPDATA%\Programs\BocalLaser`, avec
 un raccourci dans le menu Démarrer et un sur le Bureau. On le désinstalle
@@ -333,8 +333,13 @@ arrondi à la minute entamée.
   *Travaux* et *À lire*. Avec un lien vers un dossier, chaque poste y dépose
   aussi son journal (`journaux/temps-laser-<poste>.csv`) et le classeur
   s'appelle **Temps de découpe laser.xlsx**. Il s'ouvre dans Nextcloud
-  Office, Excel ou LibreOffice. Tant qu'il est ouvert dans Nextcloud Office,
-  il est verrouillé : l'envoi attend qu'il soit refermé. Aucun compte Nextcloud n'est enregistré sur les postes,
+  Office, Excel ou LibreOffice. **Tant qu'un onglet du navigateur l'affiche
+  dans l'éditeur en ligne (ONLYOFFICE, Nextcloud Office), il est verrouillé**,
+  même sans modification : l'envoi attend que l'onglet soit fermé (nouvel
+  essai toutes les 5 minutes). Pour le consulter sans bloquer les envois,
+  ouvrez-le par un second lien de partage, en lecture seule. Avec un lien
+  vers un dossier, le journal du poste passe même quand le classeur est
+  ouvert : seul le classeur attend. Aucun compte Nextcloud n'est enregistré sur les postes,
   seulement le lien (et son mot de passe). Sans réseau, l'envoi est retenté
   toutes les 5 minutes et au lancement suivant. Le classeur étant réécrit à
   chaque travail, faites-en une copie pour l'annoter.

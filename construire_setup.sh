@@ -8,7 +8,7 @@
 # NSIS : la commande makensis si elle est installée, sinon les paquets Ubuntu
 # nsis et nsis-common sont téléchargés et décompressés dans ~/.cache (sans sudo).
 set -euo pipefail
-VERSION="${1:-0.4.1}"
+VERSION="${1:-0.4.2}"
 ICI="$(cd "$(dirname "$0")" && pwd)"
 ZIP="$ICI/dist/BocalLaser-$VERSION-windows.zip"
 SORTIE="$ICI/dist/BocalLaser-$VERSION-setup.exe"

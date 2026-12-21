@@ -2,7 +2,7 @@
 # Construit le paquet Debian/Ubuntu d'Boc@l Laser : dist/bocal-laser_VERSION_all.deb
 # Installation ensuite : sudo apt install ./dist/bocal-laser_VERSION_all.deb
 set -euo pipefail
-VERSION="${1:-0.4.1}"
+VERSION="${1:-0.4.2}"
 ICI="$(cd "$(dirname "$0")" && pwd)"
 RACINE="$ICI"
 SORTIE="$RACINE/dist"

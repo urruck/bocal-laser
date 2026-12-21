@@ -5,7 +5,7 @@
 # rien à installer sur le PC Windows (Windows 10 ou 11, 64 bits).
 # Les téléchargements sont gardés dans ~/.cache/bocal-laser-windows.
 set -euo pipefail
-VERSION="${1:-0.4.1}"
+VERSION="${1:-0.4.2}"
 PYTHON="3.12.10"
 PYV="312"
 ICI="$(cd "$(dirname "$0")" && pwd)"

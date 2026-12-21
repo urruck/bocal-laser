@@ -39,6 +39,11 @@ def lire_lien(lien):
     return m.group(1), m.group(2)
 
 
+class Verrouille(RuntimeError):
+    """Fichier verrouillé (423) : ouvert dans l'éditeur en ligne de Nextcloud (ONLYOFFICE,
+    Nextcloud Office). Le verrou tient tant qu'un onglet l'affiche, même sans le modifier."""
+
+
 class Dav:
     """Accès WebDAV à un dossier partagé par lien public."""
 
@@ -118,8 +123,9 @@ class Dav:
                 raise RuntimeError("Le partage Nextcloud est en lecture seule : autorisez la modification "
                                    "dans les réglages du lien.") from None
             if e.code == 423:
-                raise RuntimeError(f"« {chemin or 'Le classeur'} » est ouvert dans Nextcloud Office, qui le verrouille : "
-                                   "fermez-le, l'envoi sera retenté dans 5 minutes.") from None
+                raise Verrouille(f"« {chemin or 'Le classeur'} » est ouvert dans le navigateur (éditeur en ligne de "
+                                 "Nextcloud), qui le verrouille : fermez l'onglet, l'envoi sera retenté dans 5 minutes. "
+                                 "Pour seulement le consulter, ouvrez-le par un lien de partage en lecture seule.") from None
             raise
 
 
@@ -299,8 +305,15 @@ class Nuage:
                     if nom.startswith("temps-laser-") and nom.endswith(".csv"):
                         lignes += chrono.lire_csv(dav.lire(f"{DOSSIER_JOURNAUX}/{nom}").decode("utf-8-sig", "replace"))
                 lignes.sort(key=lambda l: (l.get("Date", ""), l.get("Début", "")))
-                dav.ecrire(NOM_TABLEUR, classeur(lignes),
-                           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                try:
+                    dav.ecrire(NOM_TABLEUR, classeur(lignes),
+                               "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                except Verrouille:
+                    # Le journal du poste est déjà déposé dans journaux/ : rien n'est perdu.
+                    # Seul le classeur attend qu'on le ferme (nouvel essai dans 5 minutes).
+                    raise Verrouille(f"Temps déposés sur Nextcloud (journaux/{nom_local}), mais « {NOM_TABLEUR} » "
+                                     "est ouvert dans le navigateur, qui le verrouille : il sera mis à jour quand "
+                                     "l'onglet sera fermé (nouvel essai dans 5 minutes).") from None
                 self.etat = {"actif": True, "ok": True, "quand": time.strftime("%d/%m/%Y %H:%M"), "probleme": None,
                              "travaux": len(lignes)}
             except Exception as e:   # noqa: BLE001
